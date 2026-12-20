@@ -77,9 +77,9 @@ window.KINZO_CONFIG = {
     distanciaForja: 120        // no se acercan a la forja
   },
   personajes: {
-    kinzo: { nombre: 'Kinzo', desc: 'Equilibrado' },
-    pikra: { nombre: 'Pikra', desc: 'Empieza con el Imán de cobre, pero carga 2 engranajes menos', mejoras: { iman: 1 }, pilaMenos: 2 },
-    tic:   { nombre: 'Tic', desc: 'Próximamente', bloqueado: true }
+    kinzo: { nombre: 'Kinzo', desc: 'Equilibrado', altura: 70 },
+    pikra: { nombre: 'Pikra', desc: 'Empieza con el Imán de cobre, pero carga 2 engranajes menos', mejoras: { iman: 1 }, pilaMenos: 2, altura: 68, sprite: 'assets/pikra.png', alto: 64 },
+    tic:   { nombre: 'Tic', desc: 'Pequeño y rápido, pero carga 4 engranajes menos', velocidad: 1.15, radioMenos: 5, pilaMenos: 4, altura: 44, sprite: 'assets/tic.png', alto: 40 }
   },
 
   sonido: { volumen: 0.5 }

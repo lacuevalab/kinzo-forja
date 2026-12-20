@@ -75,8 +75,7 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
   s = await est(p);
   ok('elegir una carta aplica la mejora y sigue la partida', s.modo === 'juego' && Object.values(s.m).reduce((a, b) => a + b, 0) === 1 && s.st.mejoras === 1, s.m);
   // Soltar de golpe con Espacio.
-  await p.evaluate(() => window.__kinzo.darPila(3));
-  const g0 = (await est(p)).engranajes.length;
+  const g0 = await p.evaluate(() => { const K = window.__kinzo; K.poner(600, 300); K.darPila(3); return K.estado().engranajes.length; });
   await p.keyboard.press(' ');
   s = await est(p);
   ok('Espacio suelta la pila: los engranajes caen al suelo', s.pila === 0 && s.engranajes.length === g0 + 3);
@@ -162,7 +161,7 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
 // 4) Personajes y ratas de hollín.
 {
   const { ctx, p, errs } = await abrir({ viewport: { width: 1280, height: 720 } });
-  ok('título: 3 personajes, Tic bloqueado', (await p.$$('.pj')).length === 3 && await p.isDisabled('.pj[data-pj="tic"]'));
+  ok('título: 3 personajes elegibles', (await p.$$('.pj')).length === 3 && !(await p.isDisabled('.pj[data-pj="tic"]')));
   await p.click('.pj[data-pj="pikra"]');
   ok('elegir Pikra lo marca y lo recuerda', await p.getAttribute('.pj[data-pj="pikra"]', 'aria-pressed') === 'true' && await p.evaluate(() => localStorage.getItem('kinzo-pj')) === 'pikra');
   await p.screenshot({ path: path.join(SHOT, '7-personajes.png') });
@@ -186,6 +185,15 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
   await p.evaluate(() => { const K = window.__kinzo; K.poner(640, 420); K.darPila(4); K.ponerRata(820, 330); K.ponerRata(470, 560); K.avanzar(.4); });
   await p.waitForTimeout(150);
   await p.screenshot({ path: path.join(SHOT, '8-ratas-pikra.png') });
+  // Tic: pequeño y rápido, carga menos (desde el título, partida nueva).
+  await p.evaluate(() => { localStorage.setItem('kinzo-pj', 'tic'); }); await p.reload();
+  await p.waitForFunction(() => window.__kinzo && document.images[0].complete);
+  await p.click('#btnJugar');
+  const t = await est(p);
+  ok('Tic: más rápido, blanco más pequeño y carga 4 menos', t.pj === 'tic' && t.velocidad > 300 && t.radio === 12 && t.pilaMax === 10, { v: t.velocidad, r: t.radio, pilaMax: t.pilaMax });
+  await p.evaluate(() => { const K = window.__kinzo; K.darPila(3); K.avanzar(.3); });
+  await p.waitForTimeout(150);
+  await p.screenshot({ path: path.join(SHOT, '10-tic.png') });
   ok('sin errores de consola (personajes)', errs.length === 0, errs);
   await ctx.close();
 }

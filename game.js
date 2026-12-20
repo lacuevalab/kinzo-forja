@@ -14,7 +14,9 @@
 
   // ---------- recursos ----------
   const cargar = src => { const i = new Image(); i.src = src; return i; };
-  const IMG = { gear: cargar('assets/engranaje-cobre.png'), stone: cargar('assets/piedra-de-la-forja.png') };
+  const IMG = { gear: cargar('assets/engranaje-cobre.png'), stone: cargar('assets/piedra-de-la-forja.png'), taller: cargar('assets/forja-taller.png') };
+  const SPRITE = {}; for (const [id, P] of Object.entries(C.personajes)) if (P.sprite) SPRITE[id] = cargar(P.sprite);
+  const listo = im => im && im.complete && im.naturalWidth > 0;
   let gearSprite = null; // engranaje reescalado una vez (rendimiento en móvil)
   function prepGear() {
     if (gearSprite || !IMG.gear.complete || !IMG.gear.naturalWidth) return;
@@ -179,8 +181,8 @@
     k: { x: 0, y: 0, dir: 1, paso: 0, inv: 0, incl: 0, vx: 0, vy: 0 },
     engranajes: [], vapores: [], chispas: [], parts: [], textos: [], tutorial: 0, sigEngr: 0, sigVapor: 0, sigChispa: 0, vaporOn: false, temblor: 0, destello: 0 };
   const tercio = () => (S.t < C.partida.duracion / 3 ? 0 : S.t < C.partida.duracion * 2 / 3 ? 1 : 2);
-  const radioK = () => C.kinzo.radio + C.kinzo.radioPorEngranaje * S.pila;
-  const velK = () => C.kinzo.velocidad * Math.max(C.kinzo.velocidadMinima, 1 - C.kinzo.frenoPorEngranaje * Math.pow(.72, S.m.botas) * S.pila);
+  const radioK = () => C.kinzo.radio - (C.personajes[S.pj]?.radioMenos || 0) + C.kinzo.radioPorEngranaje * S.pila;
+  const velK = () => C.kinzo.velocidad * (C.personajes[S.pj]?.velocidad || 1) * Math.max(C.kinzo.velocidadMinima, 1 - C.kinzo.frenoPorEngranaje * Math.pow(.72, S.m.botas) * S.pila);
   const vibrar = p => { try { navigator.vibrate?.(p); } catch { /* sin vibración */ } };
 
   // ---------- mejoras de la partida (1 de 3, estilo Vampire Survivors) ----------
@@ -377,7 +379,11 @@
     if (S.nivel < C.mejoras.umbrales.length && S.puntos >= C.mejoras.umbrales[S.nivel]) S.pendiente = true;
     for (let i = 0; i < 14 + n * 4; i++) { const a = rnd() * TAU, v = 80 + rnd() * 220; S.parts.push({ x: L.forja.x, y: L.forja.y - 20, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, vida: .6 + rnd() * .5, t: 0, tipo: 'brasa' }); }
   }
-  function texto(x, y, s, col, extra = '') { S.textos.push({ x, y, s, col, extra, t: 0 }); }
+  function texto(x, y, s, col, extra = '') {
+    // Si hay otro texto reciente cerca, este sube para no solaparse.
+    for (const o of S.textos) if (o.t < .5 && Math.abs(o.x - x) < 120 && Math.abs(o.y - y) < 40) y = o.y - 46;
+    S.textos.push({ x, y, s, col, extra, t: 0 });
+  }
 
   // Mejoras: se ofrecen 3 al azar entre las que no están al máximo.
   let ofertas = [], autoElegir = false;
@@ -612,6 +618,7 @@
     const kc = S.calor / C.forja.calorMaximo;
     halo(ctx, L.forja.x, L.forja.y, 120 + 60 * kc, `rgba(255,${Math.round(90 + 60 * kc)},30,${(.18 + .4 * kc + S.destello * .3) * fl})`);
     if (S.modo === 'juego' && S.pila > 0) { ctx.strokeStyle = `rgba(255,190,90,${.35 + .25 * Math.sin(ahora / 160)})`; ctx.setLineDash([8, 10]); ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(L.forja.x, L.forja.y + 8, C.forja.radioEntrega + 6, (C.forja.radioEntrega + 6) * .6, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
+    if (listo(IMG.taller)) { const tw = 150, th = tw * IMG.taller.naturalHeight / IMG.taller.naturalWidth; ctx.globalAlpha = .9; ctx.drawImage(IMG.taller, L.forja.x - tw / 2 - (L.vertical ? 0 : 6), L.forja.y - th - 18, tw, th); ctx.globalAlpha = 1; }
     if (IMG.stone.complete && IMG.stone.naturalWidth) {
       const w = 104, h = w * IMG.stone.naturalHeight / IMG.stone.naturalWidth;
       ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(L.forja.x, L.forja.y + h * .32, w * .5, w * .16, 0, 0, TAU); ctx.fill();
@@ -742,6 +749,15 @@
       }
     }
   }
+  // Personajes con sprite renderizado de su modelo 3D (Pikra, Tic); Kinzo, dibujado en código.
+  function cuerpo(id, mueve, ph) {
+    const P = C.personajes[id], im = SPRITE[id];
+    if (!P?.sprite) return cuerpoKinzo(mueve, ph);
+    if (!listo(im)) return id === 'pikra' ? cuerpoPikra(mueve, ph) : engranajeForma(ctx, 0, -18, 18, 8, '#b8693a', '#24170e');
+    const h = P.alto, w = h * im.naturalWidth / im.naturalHeight;
+    ctx.save(); ctx.rotate(mueve ? Math.sin(ph) * .07 : 0); ctx.scale(1, mueve ? 1 - Math.abs(Math.cos(ph)) * .04 : 1);
+    ctx.drawImage(im, -w / 2, -h, w, h); ctx.restore();
+  }
   function cuerpoKinzo(mueve, ph) {
     const piernaA = mueve ? Math.sin(ph) * 5 : 0;
     // Sandalias y piernas.
@@ -822,10 +838,10 @@
     ctx.fillStyle = 'rgba(0,0,0,.42)'; ctx.beginPath(); ctx.ellipse(k.x, k.y + 2, r, r * .38, 0, 0, TAU); ctx.fill();
     if (k.inv > 0 && Math.floor(ahora / 80) % 2) ctx.globalAlpha = .45;
     ctx.save(); ctx.translate(k.x, k.y - bob); ctx.scale(k.dir * 1.15, 1.15); ctx.rotate(k.incl * .08 * k.dir);
-    (S.pj === 'pikra' ? cuerpoPikra : cuerpoKinzo)(mueve, ph);
+    cuerpo(S.pj, mueve, ph);
     ctx.restore();
     // Pila de engranajes sobre el sombrero: se balancea más cuanto más alta (y más ancho es el blanco).
-    const n = S.pila, gs = 24, base = k.y - bob - 70;
+    const n = S.pila, gs = 24, base = k.y - bob - (C.personajes[S.pj]?.altura || 70);
     for (let i = 0; i < n; i++) {
       const sway = k.incl * i * i * .45 + Math.sin(ahora / 260 + i * .7) * i * .35, jit = (i % 2 ? 1 : -1) * Math.min(4, n * .25);
       const x = k.x + sway + jit, y = base - i * 9;
@@ -939,7 +955,7 @@
       } else {
         g.translate(60, 122); g.scale(1.75, 1.75);
         const prev = ctx, pjPrev = S.pj; ctx = g; S.pj = id;
-        try { (id === 'pikra' ? cuerpoPikra : cuerpoKinzo)(false, 0); } finally { ctx = prev; S.pj = pjPrev; }
+        try { cuerpo(id, false, 0); } finally { ctx = prev; S.pj = pjPrev; }
       }
       const n = document.createElement('strong'); n.textContent = P.nombre;
       const d = document.createElement('span'); d.textContent = P.desc;
@@ -947,6 +963,7 @@
     }
   }
   pintarPersonajes();
+  Object.values(SPRITE).forEach(im => im.addEventListener('load', () => { if (S.modo === 'titulo') pintarPersonajes(); }));
   document.addEventListener('visibilitychange', () => { if (document.hidden && S.modo === 'juego') alternarPausa(); });
   addEventListener('resize', () => { if (S.modo === 'titulo') elegirMundo(); resize(); });
 
