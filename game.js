@@ -214,7 +214,8 @@
   function leerMeta() {
     let m = null; try { m = JSON.parse(almacen.get('kinzo-meta') || 'null'); } catch { /* corrupto */ }
     if (!m || !Array.isArray(m.retos)) m = { rango: 0, retos: [] };
-    m.retos = m.retos.filter(r => RETOS[r.tipo]);
+    m.rango = numero(m.rango);
+    m.retos = m.retos.filter(r => r && RETOS[r.tipo] && numero(r.n) > 0).map(r => ({ tipo: r.tipo, n: numero(r.n) })).slice(0, 3);
     while (m.retos.length < 3) m.retos.push(nuevoReto(m));
     return m;
   }
@@ -224,6 +225,7 @@
     const i = clamp(Math.floor(m.rango * .6) + Math.floor(Math.random() * 2), 0, niv.length - 1);
     return { tipo, n: niv[i] };
   }
+  const numero = v => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? n : 0; }; // lectura saneada (sin NaN)
   const guardarMeta = m => almacen.set('kinzo-meta', JSON.stringify(m));
   const textoReto = r => RETOS[r.tipo].txt(r.n);
   let META = null; // se lee tras definir el almacén
@@ -233,7 +235,7 @@
     Object.assign(S, { modo: 'juego', t: 0, puntos: 0, calor: C.forja.calorInicial, pila: 0, golpes: 0, entregados: 0, entregas: 0, motivo: '',
       engranajes: [], vapores: [], chispas: [], parts: [], textos: [], tutorial: 3, sigEngr: 0, sigVapor: 0, sigChispa: C.chispas.empiezan, vaporOn: false, temblor: 0, destello: 0,
       m: { ...modsVacios(), ...(C.personajes[S.pj]?.mejoras || {}) }, ratas: [], sigRata: C.ratas.empiezan, racha: 0, nivel: 0, pendiente: false, banner: null,
-      record: Number(almacen.get('kinzo-record') || 0), batido: false,
+      record: numero(almacen.get('kinzo-record')), batido: false,
       multRango: 1 + Math.min(META.rango, C.rango.maximo) * C.rango.bonoPorNivel,
       st: { pilaMax: 0, pelos: 0, rachaMax: 0, t: 0, puntos: 0, mejoras: 0, rescatados: 0 } });
     META.retos.forEach(r => { r.hecho = false; });
@@ -290,6 +292,7 @@
   const finJoy = e => { if (e.pointerId === joy.id) { joy.id = null; joy.dx = joy.dy = 0; } };
   cv.addEventListener('pointerup', finJoy); cv.addEventListener('pointercancel', finJoy);
   addEventListener('touchstart', () => document.body.classList.add('tactil'), { passive: true, once: true });
+  try { if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('tactil'); } catch { /* sin matchMedia */ }
   function direccion() {
     let x = 0, y = 0;
     if (teclas.has('arrowleft') || teclas.has('a')) x -= 1;
@@ -905,7 +908,7 @@
   }
   function menu() { S.modo = 'titulo'; recordTitulo(); mostrar('titulo'); }
   function recordTitulo() {
-    const r = Number(almacen.get('kinzo-record') || 0); $('#recordTitulo').textContent = r ? `Récord: ${r}` : '';
+    const r = numero(almacen.get('kinzo-record')); $('#recordTitulo').textContent = r ? `Récord: ${r}` : '';
     $('#rangoTitulo').textContent = textoRango(); pintarRetos($('#retosTitulo'), false);
   }
   $('#btnJugar').addEventListener('click', empezar);

@@ -189,6 +189,22 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
   ok('sin errores de consola (personajes)', errs.length === 0, errs);
   await ctx.close();
 }
+// 5) Datos guardados corruptos y cartas de mejora en un móvil bajo.
+{
+  const { ctx, p, errs } = await abrir({ ...devices['Galaxy S9+'], viewport: { width: 360, height: 600 } });
+  await p.evaluate(() => { localStorage.setItem('kinzo-record', 'abc'); localStorage.setItem('kinzo-meta', '{"rango":"x","retos":[{"tipo":"pila","n":"y"},null]}'); });
+  await p.reload(); await p.waitForFunction(() => window.__kinzo && document.images[0].complete);
+  ok('datos corruptos: sin NaN en el título', !/NaN/.test(await p.textContent('#titulo')));
+  ok('táctil: solo la instrucción de dedo en el título', await p.isVisible('.controles .movil') && !(await p.isVisible('.controles span:not(.movil)')));
+  await p.tap('#btnJugar');
+  await p.evaluate(() => { const K = window.__kinzo; K.poner(300, 300); K.darPila(5); const f = K.estado().forja; K.poner(f.x, f.y - 40); K.avanzar(.1); });
+  await p.waitForSelector('#mejora:not([hidden])', { timeout: 2000 }).catch(() => {});
+  const cabe = await p.evaluate(() => [...document.querySelectorAll('.carta')].every(c => c.getBoundingClientRect().bottom <= innerHeight));
+  ok('móvil bajo (360×600): las 3 cartas de mejora caben sin scroll', cabe && (await p.$$('.carta')).length === 3);
+  await p.screenshot({ path: path.join(SHOT, '9-mejora-movil-bajo.png') });
+  ok('sin errores de consola (móvil bajo)', errs.length === 0, errs);
+  await ctx.close();
+}
 // PWA: manifiesto válido, iconos, service worker y juego sin conexión.
 {
   const ctx = await b.newContext(); const p = await ctx.newPage(); const errs = [];
