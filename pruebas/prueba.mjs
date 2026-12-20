@@ -75,8 +75,7 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
   s = await est(p);
   ok('elegir una carta aplica la mejora y sigue la partida', s.modo === 'juego' && Object.values(s.m).reduce((a, b) => a + b, 0) === 1 && s.st.mejoras === 1, s.m);
   // Soltar de golpe con Espacio.
-  await p.evaluate(() => window.__kinzo.darPila(3));
-  const g0 = (await est(p)).engranajes.length;
+  const g0 = await p.evaluate(() => { const K = window.__kinzo; K.poner(600, 300); K.darPila(3); return K.estado().engranajes.length; });
   await p.keyboard.press(' ');
   s = await est(p);
   ok('Espacio suelta la pila: los engranajes caen al suelo', s.pila === 0 && s.engranajes.length === g0 + 3);
@@ -157,6 +156,61 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
   await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
   ok('se pausa sola al salir de la app', (await est(p)).modo === 'pausa' && await p.isVisible('#pausa'));
   ok('sin errores de consola (móvil)', errs.length === 0, errs);
+  await ctx.close();
+}
+// 4) Personajes y ratas de hollín.
+{
+  const { ctx, p, errs } = await abrir({ viewport: { width: 1280, height: 720 } });
+  ok('título: 3 personajes elegibles', (await p.$$('.pj')).length === 3 && !(await p.isDisabled('.pj[data-pj="tic"]')));
+  await p.click('.pj[data-pj="pikra"]');
+  ok('elegir Pikra lo marca y lo recuerda', await p.getAttribute('.pj[data-pj="pikra"]', 'aria-pressed') === 'true' && await p.evaluate(() => localStorage.getItem('kinzo-pj')) === 'pikra');
+  await p.screenshot({ path: path.join(SHOT, '7-personajes.png') });
+  await p.click('#btnJugar');
+  await p.evaluate(() => window.__kinzo.autoMejoras(true));
+  let s = await est(p);
+  ok('Pikra: empieza con Imán nivel 1 y carga 2 menos', s.pj === 'pikra' && s.m.iman === 1 && s.pilaMax === 12, { pj: s.pj, iman: s.m.iman, pilaMax: s.pilaMax });
+  // Una rata roba si vas cargado y suelta el botín si la alcanzas.
+  const robo = await p.evaluate(() => {
+    const K = window.__kinzo; K.poner(700, 400); K.darPila(5); K.ponerRata(760, 394);
+    for (let i = 0; i < 120; i++) { K.avanzar(1 / 60); if (K.ratas()[0]?.lleva) break; }
+    return { pila: K.estado().pila, rata: K.ratas()[0] };
+  });
+  ok('la rata te persigue y roba 2 engranajes', robo.pila === 3 && robo.rata?.lleva === 2 && robo.rata.modo === 'huye', robo);
+  const resc = await p.evaluate(() => {
+    const K = window.__kinzo; K.darPila(0);
+    for (let i = 0; i < 60; i++) { K.avanzar(1 / 60); const r = K.ratas()[0]; if (!r || !r.lleva) break; K.poner(r.x, r.y + 6); }
+    return { st: K.estado().st.rescatados, suelo: K.estado().engranajes.length };
+  });
+  ok('alcanzar a la rata recupera el botín', resc.st === 2, resc);
+  await p.evaluate(() => { const K = window.__kinzo; K.poner(640, 420); K.darPila(4); K.ponerRata(820, 330); K.ponerRata(470, 560); K.avanzar(.4); });
+  await p.waitForTimeout(150);
+  await p.screenshot({ path: path.join(SHOT, '8-ratas-pikra.png') });
+  // Tic: pequeño y rápido, carga menos (desde el título, partida nueva).
+  await p.evaluate(() => { localStorage.setItem('kinzo-pj', 'tic'); }); await p.reload();
+  await p.waitForFunction(() => window.__kinzo && document.images[0].complete);
+  await p.click('#btnJugar');
+  const t = await est(p);
+  ok('Tic: más rápido, blanco más pequeño y carga 4 menos', t.pj === 'tic' && t.velocidad > 300 && t.radio === 12 && t.pilaMax === 10, { v: t.velocidad, r: t.radio, pilaMax: t.pilaMax });
+  await p.evaluate(() => { const K = window.__kinzo; K.darPila(3); K.avanzar(.3); });
+  await p.waitForTimeout(150);
+  await p.screenshot({ path: path.join(SHOT, '10-tic.png') });
+  ok('sin errores de consola (personajes)', errs.length === 0, errs);
+  await ctx.close();
+}
+// 5) Datos guardados corruptos y cartas de mejora en un móvil bajo.
+{
+  const { ctx, p, errs } = await abrir({ ...devices['Galaxy S9+'], viewport: { width: 360, height: 600 } });
+  await p.evaluate(() => { localStorage.setItem('kinzo-record', 'abc'); localStorage.setItem('kinzo-meta', '{"rango":"x","retos":[{"tipo":"pila","n":"y"},null]}'); });
+  await p.reload(); await p.waitForFunction(() => window.__kinzo && document.images[0].complete);
+  ok('datos corruptos: sin NaN en el título', !/NaN/.test(await p.textContent('#titulo')));
+  ok('táctil: solo la instrucción de dedo en el título', await p.isVisible('.controles .movil') && !(await p.isVisible('.controles span:not(.movil)')));
+  await p.tap('#btnJugar');
+  await p.evaluate(() => { const K = window.__kinzo; K.poner(300, 300); K.darPila(5); const f = K.estado().forja; K.poner(f.x, f.y - 40); K.avanzar(.1); });
+  await p.waitForSelector('#mejora:not([hidden])', { timeout: 2000 }).catch(() => {});
+  const cabe = await p.evaluate(() => [...document.querySelectorAll('.carta')].every(c => c.getBoundingClientRect().bottom <= innerHeight));
+  ok('móvil bajo (360×600): las 3 cartas de mejora caben sin scroll', cabe && (await p.$$('.carta')).length === 3);
+  await p.screenshot({ path: path.join(SHOT, '9-mejora-movil-bajo.png') });
+  ok('sin errores de consola (móvil bajo)', errs.length === 0, errs);
   await ctx.close();
 }
 // PWA: manifiesto válido, iconos, service worker y juego sin conexión.

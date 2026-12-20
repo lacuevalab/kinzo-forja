@@ -14,7 +14,9 @@
 
   // ---------- recursos ----------
   const cargar = src => { const i = new Image(); i.src = src; return i; };
-  const IMG = { gear: cargar('assets/engranaje-cobre.png'), stone: cargar('assets/piedra-de-la-forja.png') };
+  const IMG = { gear: cargar('assets/engranaje-cobre.png'), stone: cargar('assets/piedra-de-la-forja.png'), taller: cargar('assets/forja-taller.png') };
+  const SPRITE = {}; for (const [id, P] of Object.entries(C.personajes)) if (P.sprite) SPRITE[id] = cargar(P.sprite);
+  const listo = im => im && im.complete && im.naturalWidth > 0;
   let gearSprite = null; // engranaje reescalado una vez (rendimiento en móvil)
   function prepGear() {
     if (gearSprite || !IMG.gear.complete || !IMG.gear.naturalWidth) return;
@@ -24,7 +26,8 @@
 
   // ---------- canvas y escala ----------
   const cv = document.getElementById('juego');
-  const ctx = cv.getContext('2d');
+  const ctxJuego = cv.getContext('2d');
+  let ctx = ctxJuego; // se cambia un instante para dibujar las miniaturas de personaje
   let VW = 0, VH = 0, dpr = 1, esc = 1, offX = 0, offY = 0, W = 1200, H = 720, L = null;
   let fondo = null, viñeta = null;
 
@@ -178,8 +181,8 @@
     k: { x: 0, y: 0, dir: 1, paso: 0, inv: 0, incl: 0, vx: 0, vy: 0 },
     engranajes: [], vapores: [], chispas: [], parts: [], textos: [], tutorial: 0, sigEngr: 0, sigVapor: 0, sigChispa: 0, vaporOn: false, temblor: 0, destello: 0 };
   const tercio = () => (S.t < C.partida.duracion / 3 ? 0 : S.t < C.partida.duracion * 2 / 3 ? 1 : 2);
-  const radioK = () => C.kinzo.radio + C.kinzo.radioPorEngranaje * S.pila;
-  const velK = () => C.kinzo.velocidad * Math.max(C.kinzo.velocidadMinima, 1 - C.kinzo.frenoPorEngranaje * Math.pow(.72, S.m.botas) * S.pila);
+  const radioK = () => C.kinzo.radio - (C.personajes[S.pj]?.radioMenos || 0) + C.kinzo.radioPorEngranaje * S.pila;
+  const velK = () => C.kinzo.velocidad * (C.personajes[S.pj]?.velocidad || 1) * Math.max(C.kinzo.velocidadMinima, 1 - C.kinzo.frenoPorEngranaje * Math.pow(.72, S.m.botas) * S.pila);
   const vibrar = p => { try { navigator.vibrate?.(p); } catch { /* sin vibración */ } };
 
   // ---------- mejoras de la partida (1 de 3, estilo Vampire Survivors) ----------
@@ -194,7 +197,8 @@
   };
   const modsVacios = () => Object.fromEntries(Object.keys(MEJORAS).map(k => [k, 0]));
   S.m = modsVacios();
-  const pilaMax = () => C.kinzo.pilaMaxima + 3 * S.m.sombrero;
+  S.pj = 'kinzo'; S.ratas = [];
+  const pilaMax = () => C.kinzo.pilaMaxima - (C.personajes[S.pj]?.pilaMenos || 0) + 3 * S.m.sombrero;
   const golpesMax = () => C.golpes.maximosSinEntregar + S.m.tuerca;
   const multRacha = () => C.racha.pasos[Math.min(S.racha, C.racha.pasos.length - 1)];
   const multTotal = () => multRacha() * S.multRango;
@@ -206,12 +210,14 @@
     racha:   { niveles: [3, 4, 5, 6, 8, 10],        txt: n => `Haz ${n} entregas seguidas sin golpe`, stat: 'rachaMax' },
     aguanta: { niveles: [60, 90, 120, 150, 180],    txt: n => `Aguanta ${n} segundos`, stat: 't' },
     puntos:  { niveles: [300, 800, 1500, 2500, 4000, 6000, 9000], txt: n => `Consigue ${n} puntos`, stat: 'puntos' },
-    mejoras: { niveles: [2, 3, 4, 5, 6, 7],         txt: n => `Elige ${n} mejoras en una partida`, stat: 'mejoras' }
+    mejoras: { niveles: [2, 3, 4, 5, 6, 7],         txt: n => `Elige ${n} mejoras en una partida`, stat: 'mejoras' },
+    ratas:   { niveles: [2, 4, 6, 8, 10],           txt: n => `Recupera ${n} engranajes de las ratas`, stat: 'rescatados' }
   };
   function leerMeta() {
     let m = null; try { m = JSON.parse(almacen.get('kinzo-meta') || 'null'); } catch { /* corrupto */ }
     if (!m || !Array.isArray(m.retos)) m = { rango: 0, retos: [] };
-    m.retos = m.retos.filter(r => RETOS[r.tipo]);
+    m.rango = numero(m.rango);
+    m.retos = m.retos.filter(r => r && RETOS[r.tipo] && numero(r.n) > 0).map(r => ({ tipo: r.tipo, n: numero(r.n) })).slice(0, 3);
     while (m.retos.length < 3) m.retos.push(nuevoReto(m));
     return m;
   }
@@ -221,6 +227,7 @@
     const i = clamp(Math.floor(m.rango * .6) + Math.floor(Math.random() * 2), 0, niv.length - 1);
     return { tipo, n: niv[i] };
   }
+  const numero = v => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? n : 0; }; // lectura saneada (sin NaN)
   const guardarMeta = m => almacen.set('kinzo-meta', JSON.stringify(m));
   const textoReto = r => RETOS[r.tipo].txt(r.n);
   let META = null; // se lee tras definir el almacén
@@ -229,10 +236,10 @@
     elegirMundo(); resize();
     Object.assign(S, { modo: 'juego', t: 0, puntos: 0, calor: C.forja.calorInicial, pila: 0, golpes: 0, entregados: 0, entregas: 0, motivo: '',
       engranajes: [], vapores: [], chispas: [], parts: [], textos: [], tutorial: 3, sigEngr: 0, sigVapor: 0, sigChispa: C.chispas.empiezan, vaporOn: false, temblor: 0, destello: 0,
-      m: modsVacios(), racha: 0, nivel: 0, pendiente: false, banner: null,
-      record: Number(almacen.get('kinzo-record') || 0), batido: false,
+      m: { ...modsVacios(), ...(C.personajes[S.pj]?.mejoras || {}) }, ratas: [], sigRata: C.ratas.empiezan, racha: 0, nivel: 0, pendiente: false, banner: null,
+      record: numero(almacen.get('kinzo-record')), batido: false,
       multRango: 1 + Math.min(META.rango, C.rango.maximo) * C.rango.bonoPorNivel,
-      st: { pilaMax: 0, pelos: 0, rachaMax: 0, t: 0, puntos: 0, mejoras: 0 } });
+      st: { pilaMax: 0, pelos: 0, rachaMax: 0, t: 0, puntos: 0, mejoras: 0, rescatados: 0 } });
     META.retos.forEach(r => { r.hecho = false; });
     Object.assign(S.k, { x: W / 2, y: lerp(L.area.y0, L.area.y1, .5), dir: 1, paso: 0, inv: 0, incl: 0, vx: 0, vy: 0 });
     // Primer engranaje a la vista, hacia el lado contrario de la forja.
@@ -287,6 +294,7 @@
   const finJoy = e => { if (e.pointerId === joy.id) { joy.id = null; joy.dx = joy.dy = 0; } };
   cv.addEventListener('pointerup', finJoy); cv.addEventListener('pointercancel', finJoy);
   addEventListener('touchstart', () => document.body.classList.add('tactil'), { passive: true, once: true });
+  try { if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('tactil'); } catch { /* sin matchMedia */ }
   function direccion() {
     let x = 0, y = 0;
     if (teclas.has('arrowleft') || teclas.has('a')) x -= 1;
@@ -334,7 +342,8 @@
     pelos: () => { tono(880, .08, 'sine', .18, 1400); tono(1400, .1, 'sine', .12, null, .06); },
     nivel: () => [659, 784, 988, 1318].forEach((f, i) => tono(f, .22, 'triangle', .2, null, i * .06)),
     record: () => [784, 988, 1175, 1568, 1976].forEach((f, i) => tono(f, .28, 'square', .1, null, i * .08)),
-    reto: () => { tono(1046, .15, 'triangle', .18); tono(1568, .3, 'triangle', .16, null, .1); }
+    reto: () => { tono(1046, .15, 'triangle', .18); tono(1568, .3, 'triangle', .16, null, .1); },
+    rata: () => { for (let i = 0; i < 3; i++) tono(2200 - i * 300, .05, 'square', .08, 1600, i * .06); }
   };
   META = leerMeta(); guardarMeta(META);
 
@@ -370,7 +379,11 @@
     if (S.nivel < C.mejoras.umbrales.length && S.puntos >= C.mejoras.umbrales[S.nivel]) S.pendiente = true;
     for (let i = 0; i < 14 + n * 4; i++) { const a = rnd() * TAU, v = 80 + rnd() * 220; S.parts.push({ x: L.forja.x, y: L.forja.y - 20, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, vida: .6 + rnd() * .5, t: 0, tipo: 'brasa' }); }
   }
-  function texto(x, y, s, col, extra = '') { S.textos.push({ x, y, s, col, extra, t: 0 }); }
+  function texto(x, y, s, col, extra = '') {
+    // Si hay otro texto reciente cerca, este sube para no solaparse.
+    for (const o of S.textos) if (o.t < .5 && Math.abs(o.x - x) < 120 && Math.abs(o.y - y) < 40) y = o.y - 46;
+    S.textos.push({ x, y, s, col, extra, t: 0 });
+  }
 
   // Mejoras: se ofrecen 3 al azar entre las que no están al máximo.
   let ofertas = [], autoElegir = false;
@@ -542,6 +555,46 @@
       if (Math.hypot(k.x - c.x, k.y - 22 - c.y) < C.chispas.radio + r) golpe(c);
       if (c.x < -60 || c.x > W + 60 || c.y < L.top - 60 || c.y > H + 60) S.chispas.splice(i, 1);
     }
+    // Ratas de hollín: pasean, te persiguen si vas cargado, roban y huyen con el botín.
+    const R = C.ratas;
+    if (S.t >= S.sigRata && S.ratas.length < R.maximas[tr]) {
+      const izq = rnd() < .5, a = L.area;
+      S.ratas.push({ x: izq ? a.x0 - 10 : a.x1 + 10, y: lerp(a.y0 + 40, a.y1 - 40, rnd()), vx: 0, vy: 0, dir: izq ? 1 : -1, modo: 'vaga', meta: sitioLibre(60), lleva: 0, paso: 0, t: 0 });
+      S.sigRata = S.t + R.cada * (.8 + rnd() * .4);
+    }
+    for (let i = S.ratas.length - 1; i >= 0; i--) {
+      const ra = S.ratas[i]; ra.t += dt;
+      const dK = dist(ra, k);
+      if (ra.modo !== 'huye') ra.modo = S.pila >= R.persigueDesde && dK < R.vision && k.inv <= 0 ? 'persigue' : 'vaga';
+      let obj, vel;
+      if (ra.modo === 'huye') { obj = { x: ra.x < W / 2 ? -80 : W + 80, y: ra.y }; vel = R.velocidadHuye; }
+      else if (ra.modo === 'persigue') { obj = k; vel = R.velocidadPersigue; }
+      else { if (dist(ra, ra.meta) < 20 || ra.t > 6) { ra.meta = sitioLibre(60); ra.t = 0; } obj = ra.meta; vel = R.velocidad; }
+      const ang = Math.atan2(obj.y - ra.y, obj.x - ra.x);
+      ra.vx = lerp(ra.vx, Math.cos(ang) * vel, Math.min(1, dt * 6)); ra.vy = lerp(ra.vy, Math.sin(ang) * vel, Math.min(1, dt * 6));
+      ra.x += ra.vx * dt; ra.y += ra.vy * dt; ra.paso += dt * 18;
+      if (Math.abs(ra.vx) > 10) ra.dir = Math.sign(ra.vx);
+      if (ra.modo !== 'huye') {
+        ra.y = clamp(ra.y, L.area.y0 + 10, L.area.y1 - 6);
+        const df = dist(ra, L.forja);
+        if (df < R.distanciaForja) { const a2 = Math.atan2(ra.y - L.forja.y, ra.x - L.forja.x); ra.x = L.forja.x + Math.cos(a2) * R.distanciaForja; ra.y = L.forja.y + Math.sin(a2) * R.distanciaForja; }
+      }
+      const toca = Math.hypot(ra.x - k.x, ra.y - (k.y - 6)) < R.radio + r;
+      if (toca && ra.modo !== 'huye' && S.pila > 0 && k.inv <= 0) {
+        // Roba: se lleva engranajes y sale corriendo hacia el borde más cercano.
+        const n = Math.min(R.roba, S.pila); S.pila -= n; ra.lleva = n; ra.modo = 'huye'; k.inv = .6;
+        texto(k.x, k.y - 90, `¡Rata! −${n}`, '#ff8f7a'); SFX.rata(); vibrar(40);
+      } else if (toca && ra.modo === 'huye' && ra.lleva > 0) {
+        // La alcanzas: suelta el botín (se puede recoger).
+        for (let j = 0; j < ra.lleva; j++) { const a3 = rnd() * TAU, v3 = 90 + rnd() * 90; ponerEngranaje({ x: ra.x, y: ra.y }, { x: Math.cos(a3) * v3, y: Math.sin(a3) * v3 }); }
+        S.st.rescatados += ra.lleva; texto(ra.x, ra.y - 40, '¡Recuperados!', '#9ff3e4', `+${ra.lleva}`); SFX.pelos(); vibrar(20);
+        ra.lleva = 0;
+      }
+      if (ra.x < -100 || ra.x > W + 100) {
+        if (ra.lleva) texto(clamp(ra.x, 80, W - 80), ra.y - 30, 'Se escapó', '#c9a98a', `−${ra.lleva}`);
+        S.ratas.splice(i, 1);
+      }
+    }
     // Partículas y textos.
     for (let i = S.parts.length - 1; i >= 0; i--) { const p = S.parts[i]; p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.tipo === 'brasa' || p.tipo === 'cobre') p.vy += 420 * dt; else { p.vx *= .97; p.r += dt * 18; } if (p.t > p.vida) S.parts.splice(i, 1); }
     for (let i = S.textos.length - 1; i >= 0; i--) { const t = S.textos[i]; t.t += dt; t.y -= dt * 40; if (t.t > 1.2) S.textos.splice(i, 1); }
@@ -565,6 +618,7 @@
     const kc = S.calor / C.forja.calorMaximo;
     halo(ctx, L.forja.x, L.forja.y, 120 + 60 * kc, `rgba(255,${Math.round(90 + 60 * kc)},30,${(.18 + .4 * kc + S.destello * .3) * fl})`);
     if (S.modo === 'juego' && S.pila > 0) { ctx.strokeStyle = `rgba(255,190,90,${.35 + .25 * Math.sin(ahora / 160)})`; ctx.setLineDash([8, 10]); ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(L.forja.x, L.forja.y + 8, C.forja.radioEntrega + 6, (C.forja.radioEntrega + 6) * .6, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
+    if (listo(IMG.taller)) { const tw = 150, th = tw * IMG.taller.naturalHeight / IMG.taller.naturalWidth; ctx.globalAlpha = .9; ctx.drawImage(IMG.taller, L.forja.x - tw / 2 - (L.vertical ? 0 : 6), L.forja.y - th - 18, tw, th); ctx.globalAlpha = 1; }
     if (IMG.stone.complete && IMG.stone.naturalWidth) {
       const w = 104, h = w * IMG.stone.naturalHeight / IMG.stone.naturalWidth;
       ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(L.forja.x, L.forja.y + h * .32, w * .5, w * .16, 0, 0, TAU); ctx.fill();
@@ -593,6 +647,7 @@
     // Engranajes del suelo (ordenados con Kinzo por profundidad).
     const cosas = S.engranajes.map(g => ({ y: g.y, f: () => engranajeSuelo(g, ahora) }));
     cosas.push({ y: S.k.y, f: () => kinzo(S.k, ahora) });
+    for (const ra of S.ratas) cosas.push({ y: ra.y, f: () => rata(ra, ahora) });
     cosas.sort((a, b) => a.y - b.y).forEach(c => c.f());
     // Vapor (partículas) y chispas.
     for (const p of S.parts) {
@@ -666,12 +721,44 @@
     ctx.stroke(); ctx.fill();
   }
 
-  // Kinzo dibujado en código: goblin verde, sombrero de seta roja con motas, chaqueta roja, pantalón oscuro, sandalias.
-  function kinzo(k, ahora) {
-    const r = radioK(), mueve = Math.hypot(k.vx, k.vy) > 20, ph = k.paso, bob = mueve ? Math.abs(Math.sin(ph)) * 3 : Math.sin(ahora / 500) * 1;
-    ctx.fillStyle = 'rgba(0,0,0,.42)'; ctx.beginPath(); ctx.ellipse(k.x, k.y + 2, r, r * .38, 0, 0, TAU); ctx.fill();
-    if (k.inv > 0 && Math.floor(ahora / 80) % 2) ctx.globalAlpha = .45;
-    ctx.save(); ctx.translate(k.x, k.y - bob); ctx.scale(k.dir * 1.15, 1.15); ctx.rotate(k.incl * .08 * k.dir);
+  // Rata de hollín: cuerpo bajo y largo, hocico afilado, orejas redondas, cola larga; ojos encendidos cuando persigue.
+  function rata(ra, ahora) {
+    ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.beginPath(); ctx.ellipse(ra.x, ra.y + 2, 18, 5, 0, 0, TAU); ctx.fill();
+    ctx.save(); ctx.translate(ra.x, ra.y); ctx.scale(ra.dir, 1);
+    const b = Math.sin(ra.paso) * 1.5;
+    ctx.strokeStyle = '#6a4a42'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-14, -6); ctx.quadraticCurveTo(-30, -4 + Math.sin(ra.paso * .5) * 6, -36, -16); ctx.stroke();
+    ctx.fillStyle = '#2a2320';
+    for (const px of [-8, 6]) { ctx.fillRect(px - 2, -4 + (px > 0 ? b : -b), 4, 5); }
+    ctx.fillStyle = '#3b3430'; ctx.beginPath(); ctx.ellipse(-1, -10 + b * .3, 15, 8.5, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#5a504a'; ctx.beginPath(); ctx.ellipse(-2, -7 + b * .3, 10, 4, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#3b3430'; ctx.beginPath(); ctx.moveTo(9, -15 + b * .3); ctx.lineTo(23, -9 + b * .3); ctx.lineTo(9, -5 + b * .3); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#c88a80'; ctx.beginPath(); ctx.arc(23, -9 + b * .3, 2, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#4a403b'; ctx.beginPath(); ctx.arc(7, -18 + b * .3, 4.5, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#8a6a62'; ctx.beginPath(); ctx.arc(7, -18 + b * .3, 2.4, 0, TAU); ctx.fill();
+    const caza = ra.modo === 'persigue';
+    if (caza) halo(ctx, 14, -12, 9, 'rgba(255,120,40,.7)');
+    ctx.fillStyle = caza ? '#ffb347' : '#d8c8b0'; ctx.beginPath(); ctx.arc(14, -12 + b * .3, 1.8, 0, TAU); ctx.fill();
+    ctx.strokeStyle = 'rgba(210,190,170,.6)'; ctx.lineWidth = .8; ctx.beginPath(); ctx.moveTo(20, -9); ctx.lineTo(28, -12); ctx.moveTo(20, -8); ctx.lineTo(28, -6); ctx.stroke();
+    ctx.restore();
+    if (ra.lleva) {
+      for (let j = 0; j < ra.lleva; j++) {
+        ctx.save(); ctx.translate(ra.x - ra.dir * 3, ra.y - 22 - j * 7); ctx.scale(1, .55); ctx.rotate(ahora / 300 + j);
+        if (gearSprite) ctx.drawImage(gearSprite, -10, -10, 20, 20); else engranajeForma(ctx, 0, 0, 10, 8, '#b8693a', '#24170e');
+        ctx.restore();
+      }
+    }
+  }
+  // Personajes con sprite renderizado de su modelo 3D (Pikra, Tic); Kinzo, dibujado en código.
+  function cuerpo(id, mueve, ph) {
+    const P = C.personajes[id], im = SPRITE[id];
+    if (!P?.sprite) return cuerpoKinzo(mueve, ph);
+    if (!listo(im)) return id === 'pikra' ? cuerpoPikra(mueve, ph) : engranajeForma(ctx, 0, -18, 18, 8, '#b8693a', '#24170e');
+    const h = P.alto, w = h * im.naturalWidth / im.naturalHeight;
+    ctx.save(); ctx.rotate(mueve ? Math.sin(ph) * .07 : 0); ctx.scale(1, mueve ? 1 - Math.abs(Math.cos(ph)) * .04 : 1);
+    ctx.drawImage(im, -w / 2, -h, w, h); ctx.restore();
+  }
+  function cuerpoKinzo(mueve, ph) {
     const piernaA = mueve ? Math.sin(ph) * 5 : 0;
     // Sandalias y piernas.
     for (const [lx, off] of [[-6, piernaA], [6, -piernaA]]) {
@@ -707,9 +794,54 @@
     ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.beginPath(); ctx.ellipse(-6, -60, 9, 4, -.3, 0, TAU); ctx.fill();
     ctx.fillStyle = '#f3ead6';
     for (const [mx, my, mr] of [[-11, -55, 2.6], [-3, -62, 2.2], [6, -58, 3], [13, -53, 2], [-15, -52, 1.6], [1, -54, 1.8]]) { ctx.beginPath(); ctx.ellipse(mx, my, mr, mr * .8, 0, 0, TAU); ctx.fill(); }
+  }
+  // Pikra dibujado en código (de su ficha): goblin verde claro, gorra ocre, flequillo, túnica verde agua, mandil de cuero y llave inglesa.
+  function cuerpoPikra(mueve, ph) {
+    const pa = mueve ? Math.sin(ph) * 5 : 0;
+    for (const [lx, off] of [[-6, pa], [6, -pa]]) {
+      ctx.fillStyle = '#4c6e60'; redondo(ctx, lx - 4, -16 + off * .3, 8, 13, 3); ctx.fill();
+      ctx.fillStyle = '#5a3a22'; redondo(ctx, lx - 5.5, -4 + off * .5, 11, 6, 3); ctx.fill();
+    }
+    ctx.fillStyle = '#5f8f7a'; ctx.beginPath(); ctx.moveTo(-11, -22); ctx.quadraticCurveTo(-12, -12, -7, -12); ctx.lineTo(7, -12); ctx.quadraticCurveTo(12, -12, 11, -22); ctx.closePath(); ctx.fill();
+    const br = mueve ? Math.sin(ph) * 4 : 0;
+    // Brazo trasero y delantero con la llave inglesa.
+    ctx.fillStyle = '#4f9c86'; redondo(ctx, -15, -34 - br * .2, 6, 11, 3); ctx.fill();
+    ctx.fillStyle = '#86b85a'; ctx.beginPath(); ctx.ellipse(-12, -21 - br * .4, 3.2, 3.6, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#4f9c86'; redondo(ctx, 9, -34 + br * .2, 6, 11, 3); ctx.fill();
+    ctx.save(); ctx.translate(12, -21 + br * .4); ctx.rotate(-.5);
+    ctx.fillStyle = '#9aa3a0'; ctx.fillRect(-1.8, -2, 3.6, 16); ctx.beginPath(); ctx.arc(0, 15, 4.2, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#5f8f7a'; ctx.fillRect(-1.6, 15, 3.2, 5); ctx.fillStyle = '#c8713c'; ctx.fillRect(-2, -2, 4, 5);
+    ctx.restore();
+    ctx.fillStyle = '#86b85a'; ctx.beginPath(); ctx.ellipse(12, -21 + br * .4, 3.2, 3.6, 0, 0, TAU); ctx.fill();
+    // Túnica y mandil de cuero con bolsillo.
+    ctx.fillStyle = '#4f9c86'; ctx.beginPath(); ctx.moveTo(-11, -36); ctx.lineTo(11, -36); ctx.lineTo(12, -21); ctx.lineTo(-12, -21); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#9a6234'; ctx.beginPath(); ctx.moveTo(-7, -33); ctx.lineTo(7, -33); ctx.lineTo(8, -15); ctx.lineTo(-8, -15); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#6e4220'; ctx.fillRect(-4, -26, 8, 5); ctx.fillStyle = '#c8713c'; ctx.fillRect(-7, -33, 14, 2);
+    // Cabeza, orejas muy largas, ojos entornados.
+    ctx.fillStyle = '#86b85a'; ctx.beginPath(); ctx.moveTo(-9, -45); ctx.lineTo(-27, -52); ctx.lineTo(-8, -39); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(9, -45); ctx.lineTo(27, -52); ctx.lineTo(8, -39); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#5f9a3e'; ctx.beginPath(); ctx.moveTo(-10, -44); ctx.lineTo(-22, -49); ctx.lineTo(-9, -41); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(10, -44); ctx.lineTo(22, -49); ctx.lineTo(9, -41); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#9cc865'; ctx.beginPath(); ctx.ellipse(0, -43, 10, 9, 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#2e4a1a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-6, -43); ctx.lineTo(-2, -42.5); ctx.moveTo(2.5, -42.5); ctx.lineTo(6.5, -43); ctx.stroke();
+    ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(1, -39.5, 3, .3, Math.PI - .4); ctx.stroke();
+    // Flequillo y gorra ocre con visera.
+    ctx.fillStyle = '#c98a3e'; ctx.beginPath(); ctx.moveTo(-10, -48); ctx.lineTo(-7, -42); ctx.lineTo(-4, -47); ctx.lineTo(-1, -41); ctx.lineTo(3, -47); ctx.lineTo(7, -43); ctx.lineTo(10, -48); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#b8823e'; ctx.beginPath(); ctx.ellipse(4, -49, 15, 3.5, -.08, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#d39a52'; ctx.beginPath(); ctx.ellipse(0, -50, 12.5, 11, 0, Math.PI, TAU); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.beginPath(); ctx.ellipse(-4, -57, 6, 2.6, -.3, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#8a5a2a'; ctx.beginPath(); ctx.arc(0, -60.5, 2.2, 0, TAU); ctx.fill();
+  }
+  // Kinzo dibujado en código: goblin verde, sombrero de seta roja con motas, chaqueta roja, pantalón oscuro, sandalias.
+  function kinzo(k, ahora) {
+    const r = radioK(), mueve = Math.hypot(k.vx, k.vy) > 20, ph = k.paso, bob = mueve ? Math.abs(Math.sin(ph)) * 3 : Math.sin(ahora / 500) * 1;
+    ctx.fillStyle = 'rgba(0,0,0,.42)'; ctx.beginPath(); ctx.ellipse(k.x, k.y + 2, r, r * .38, 0, 0, TAU); ctx.fill();
+    if (k.inv > 0 && Math.floor(ahora / 80) % 2) ctx.globalAlpha = .45;
+    ctx.save(); ctx.translate(k.x, k.y - bob); ctx.scale(k.dir * 1.15, 1.15); ctx.rotate(k.incl * .08 * k.dir);
+    cuerpo(S.pj, mueve, ph);
     ctx.restore();
     // Pila de engranajes sobre el sombrero: se balancea más cuanto más alta (y más ancho es el blanco).
-    const n = S.pila, gs = 24, base = k.y - bob - 70;
+    const n = S.pila, gs = 24, base = k.y - bob - (C.personajes[S.pj]?.altura || 70);
     for (let i = 0; i < n; i++) {
       const sway = k.incl * i * i * .45 + Math.sin(ahora / 260 + i * .7) * i * .35, jit = (i % 2 ? 1 : -1) * Math.min(4, n * .25);
       const x = k.x + sway + jit, y = base - i * 9;
@@ -792,7 +924,7 @@
   }
   function menu() { S.modo = 'titulo'; recordTitulo(); mostrar('titulo'); }
   function recordTitulo() {
-    const r = Number(almacen.get('kinzo-record') || 0); $('#recordTitulo').textContent = r ? `Récord: ${r}` : '';
+    const r = numero(almacen.get('kinzo-record')); $('#recordTitulo').textContent = r ? `Récord: ${r}` : '';
     $('#rangoTitulo').textContent = textoRango(); pintarRetos($('#retosTitulo'), false);
   }
   $('#btnJugar').addEventListener('click', empezar);
@@ -806,6 +938,32 @@
   const pintarSon = () => { btnSon.textContent = silencio ? '×' : '♪'; btnSon.setAttribute('aria-label', silencio ? 'Sonido desactivado' : 'Sonido activado'); };
   btnSon.addEventListener('click', () => { silencio = !silencio; almacen.set('kinzo-silencio', silencio ? '1' : '0'); audio(); if (master) master.gain.value = silencio ? 0 : C.sonido.volumen; pintarSon(); });
   pintarSon();
+  // Selección de personaje (se recuerda en este navegador).
+  { const g = almacen.get('kinzo-pj'); S.pj = C.personajes[g] && !C.personajes[g].bloqueado ? g : 'kinzo'; }
+  function elegirPj(id) { if (!C.personajes[id] || C.personajes[id].bloqueado) return; S.pj = id; almacen.set('kinzo-pj', id); pintarPersonajes(); }
+  function pintarPersonajes() {
+    const cont = $('#personajes'); cont.textContent = '';
+    for (const [id, P] of Object.entries(C.personajes)) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'pj' + (id === S.pj ? ' activo' : '');
+      b.setAttribute('aria-pressed', id === S.pj ? 'true' : 'false'); b.dataset.pj = id;
+      if (P.bloqueado) { b.disabled = true; b.classList.add('bloqueado'); }
+      const c = document.createElement('canvas'); c.width = 120; c.height = 130;
+      const g = c.getContext('2d');
+      if (P.bloqueado) {
+        engranajeForma(g, 60, 70, 34, 8, '#3a2a22', '#1e1209');
+        g.fillStyle = '#8a6a48'; g.font = '900 40px "Trebuchet MS", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', 60, 72);
+      } else {
+        g.translate(60, 122); g.scale(1.75, 1.75);
+        const prev = ctx, pjPrev = S.pj; ctx = g; S.pj = id;
+        try { cuerpo(id, false, 0); } finally { ctx = prev; S.pj = pjPrev; }
+      }
+      const n = document.createElement('strong'); n.textContent = P.nombre;
+      const d = document.createElement('span'); d.textContent = P.desc;
+      b.append(c, n, d); b.addEventListener('click', () => elegirPj(id)); cont.append(b);
+    }
+  }
+  pintarPersonajes();
+  Object.values(SPRITE).forEach(im => im.addEventListener('load', () => { if (S.modo === 'titulo') pintarPersonajes(); }));
   document.addEventListener('visibilitychange', () => { if (document.hidden && S.modo === 'juego') alternarPausa(); });
   addEventListener('resize', () => { if (S.modo === 'titulo') elegirMundo(); resize(); });
 
@@ -825,9 +983,12 @@
   // Gancho de pruebas: solo con ?test en la URL (lectura del estado y avance simulado sin entrada).
   if (TEST) window.__kinzo = {
     elegir: i => elegirMejora(i),
+    elegirPj: id => elegirPj(id),
+    ponerRata: (x, y, modo = 'vaga') => { S.ratas.push({ x, y, vx: 0, vy: 0, dir: 1, modo, meta: { x, y }, lleva: 0, paso: 0, t: 0 }); },
+    ratas: () => S.ratas.map(r => ({ x: r.x, y: r.y, modo: r.modo, lleva: r.lleva })),
     autoMejoras: on => { autoElegir = !!on; },
     meta: () => JSON.parse(JSON.stringify(META)),
-    estado: () => ({ modo: S.modo, mult: multTotal(), racha: S.racha, nivel: S.nivel, m: { ...S.m }, st: { ...S.st }, t: S.t, puntos: S.puntos, calor: S.calor, pila: S.pila, golpes: S.golpes, entregados: S.entregados, entregas: S.entregas,
+    estado: () => ({ modo: S.modo, pj: S.pj, pilaMax: pilaMax(), mult: multTotal(), racha: S.racha, nivel: S.nivel, m: { ...S.m }, st: { ...S.st }, t: S.t, puntos: S.puntos, calor: S.calor, pila: S.pila, golpes: S.golpes, entregados: S.entregados, entregas: S.entregas,
       motivo: S.motivo, k: { x: S.k.x, y: S.k.y }, forja: { ...L.forja }, engranajes: S.engranajes.map(g => ({ x: g.x, y: g.y, quieto: g.quieto })),
       vapores: S.vapores.length, chispas: S.chispas.length, radio: radioK(), velocidad: velK(), mundo: { W, H, vertical: L.vertical } }),
     avanzar: (seg, pasoDt = 1 / 60) => { for (let t = 0; t < seg && S.modo === 'juego'; t += pasoDt) paso(pasoDt); },

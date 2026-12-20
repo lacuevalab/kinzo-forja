@@ -1,7 +1,7 @@
 // Service worker: guarda el juego para jugar sin conexión. Sube VERSION al cambiar archivos.
-const VERSION = 'kinzo-v2';
+const VERSION = 'kinzo-v4';
 const ARCHIVOS = ['./', 'index.html', 'config.js', 'game.js', 'pwa.js', 'manifest.webmanifest',
-  'assets/engranaje-cobre.png', 'assets/piedra-de-la-forja.png', 'assets/kinzo-retrato.png',
+  'assets/engranaje-cobre.png', 'assets/piedra-de-la-forja.png', 'assets/kinzo-retrato.png', 'assets/pikra.png', 'assets/tic.png', 'assets/forja-taller.png',
   'iconos/icono-192.png', 'iconos/icono-512.png', 'iconos/icono-512-maskable.png'];
 
 self.addEventListener('install', e => {
