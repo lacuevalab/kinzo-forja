@@ -39,6 +39,22 @@
   #soltar { position: fixed; right: max(18px, env(safe-area-inset-right)); bottom: max(22px, env(safe-area-inset-bottom)); width: 78px; height: 78px; border-radius: 50%;
     font-size: .8rem; font-weight: 800; letter-spacing: .04em; border: 2px solid #ffb35c; background: #3a200dcc; display: none; line-height: 1.1 }
   body.tactil.jugando #soltar { display: block }
+  /* v5: botones táctiles. IMPULSO (grande, abajo a la derecha, con su recarga), SOLTAR encima y CEBO a su izquierda. */
+  #impulso, #cebo { position: fixed; display: none; padding: 0; min-height: 0; border-radius: 50%; font-size: .78rem; font-weight: 800; letter-spacing: .03em; line-height: 1.1; color: var(--crema); box-shadow: none }
+  #impulso { right: max(18px, env(safe-area-inset-right)); bottom: max(22px, env(safe-area-inset-bottom)); width: 86px; height: 86px; border: 2px solid #3fb5a3;
+    background: radial-gradient(closest-side, #1f2a24ee 78%, transparent 80%), conic-gradient(#3fe0c8 calc(var(--carga, 1) * 360deg), #3a2a22 0) }
+  #impulso.listo { box-shadow: 0 0 16px #3fe0c877 }
+  #soltar { right: max(29px, env(safe-area-inset-right)); bottom: calc(max(22px, env(safe-area-inset-bottom)) + 98px); width: 64px; height: 64px; font-size: .7rem }
+  #cebo { right: calc(max(18px, env(safe-area-inset-right)) + 98px); bottom: calc(max(22px, env(safe-area-inset-bottom)) + 11px); width: 64px; height: 64px; border: 2px solid #ffb35c; background: #3a200dcc }
+  #cebo:disabled { opacity: .4 }
+  body.tactil.jugando #impulso, body.tactil.jugando #cebo { display: block }
+  /* v5: selector de modo en la portada. */
+  .modos { display: flex; gap: 6px; padding: 4px; border-radius: 14px; background: #1e1209cc; border: 1px solid #6b4a2e }
+  .modo { min-height: 0; padding: 8px 16px; font-size: .95rem; border-radius: 10px; border: 0; background: transparent; color: #c9b08e; box-shadow: none; letter-spacing: 0 }
+  .modo small { display: block; font-size: .72rem; font-weight: 600; opacity: .85 }
+  .modo.activo { background: linear-gradient(#ffcf7a, #ff8a2b); color: #2a1405 }
+  #fin .quien { margin: 0; color: var(--verdin); font-weight: 800 }
+  #compartidoFin { margin: 0; color: #9ff3e4; font-size: .9rem; max-width: 36ch; user-select: text; -webkit-user-select: text }
   #hudBotones[hidden] { display: none }
   .rango { color: #ffb347; font-weight: 800; margin: 0; font-size: .95rem }
   .retos { list-style: none; margin: 0; padding: 10px 14px; display: grid; gap: 6px; text-align: left; width: min(100%, 380px);
@@ -102,6 +118,8 @@
   <button id="btnPausa" type="button" aria-label="Pausa" title="Pausa (P)">II</button>
 </div>
 <button id="soltar" type="button" aria-label="Soltar la pila de golpe">SOLTAR</button>
+<button id="impulso" type="button" aria-label="Impulso">IMPULSO</button>
+<button id="cebo" type="button" aria-label="Soltar 2 engranajes como cebo para las ratas">CEBO</button>
 
 <section id="titulo" class="pantalla" aria-labelledby="t1">
   <div class="portada">
@@ -111,11 +129,17 @@
     </div>
     <div class="menu">
       <h1 id="t1"><small>FERRUM</small>Kinzo y los Engranajes</h1>
-      <p class="lema">Apila engranajes de cobre en el sombrero y llévalos al Taller de Pikra antes de que acabe la jornada.</p>
+      <p class="lema">Apila engranajes de cobre en el sombrero y llévalos al Taller de Pikra antes de que Pikra cierre el taller.</p>
       <div class="controles">
         <span><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> / <kbd>WASD</kbd></span>
+        <span><kbd>Mayús</kbd> impulso</span>
+        <span><kbd>C</kbd> cebo</span>
         <span><kbd>Espacio</kbd> soltar</span>
-        <span class="movil">Móvil: arrastra el dedo</span>
+        <span class="movil">Móvil: arrastra el dedo · doble toque: impulso</span>
+      </div>
+      <div class="modos" role="group" aria-label="Elige modo">
+        <button class="modo" type="button" data-modo="rapido">Rápida<small>60 s</small></button>
+        <button class="modo" type="button" data-modo="jornada">Jornada completa<small>3 min</small></button>
       </div>
       <div id="personajes" class="personajes" role="group" aria-label="Elige personaje"></div>
       <div class="acciones">
@@ -139,10 +163,12 @@
   <div class="tarjeta">
     <h1 id="t3">¡Jornada completa!</h1>
     <p class="motivo" id="motivo"></p>
+    <p class="quien" id="modoFin"></p>
     <div class="puntos" id="puntosFin">0</div>
     <p class="datos" id="datosFin"></p>
     <p class="record" id="recordFin"></p>
-    <div class="fila"><button id="btnOtra" type="button">OTRA VEZ</button><button id="btnMenu" class="sec" type="button">MENÚ</button></div>
+    <div class="fila"><button id="btnOtra" type="button">OTRA VEZ</button><button id="btnCompartir" class="sec" type="button">COMPARTIR</button><button id="btnMenu" class="sec" type="button">MENÚ</button></div>
+    <p id="compartidoFin" aria-live="polite"></p>
     <p class="pista">Enter o Espacio: otra partida</p>
     <p class="rango" id="rangoFin"></p>
     <ul class="retos" id="retosFin"></ul>

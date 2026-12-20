@@ -179,9 +179,13 @@
 
   // ---------- estado ----------
   const S = { modo: 'titulo', t: 0, puntos: 0, pila: 0, golpes: 0, entregados: 0, entregas: 0, motivo: '',
-    k: { x: 0, y: 0, dir: 1, paso: 0, inv: 0, incl: 0, vx: 0, vy: 0 },
+    k: { x: 0, y: 0, dir: 1, paso: 0, inv: 0, incl: 0, vx: 0, vy: 0, imp: 0, recarga: 0, ix: 0, iy: 0, aturdido: 0, prot: 0 },
     engranajes: [], vapores: [], chispas: [], parts: [], textos: [], tutorial: 0, sigEngr: 0, sigVapor: 0, sigChispa: 0, vaporOn: false, temblor: 0, destello: 0 };
-  const duracion = () => C.partida.duracion + C.partida.turnoPorNivel * (S.m?.turno || 0);
+  // Modo de juego (v5): «rapido» (60 s, el principal) o «jornada» (3 min). S.mj guarda el elegido.
+  const MJ = () => C.modos[S.mj] || C.modos[C.modoInicial];
+  const duracion = () => MJ().duracion + MJ().turnoPorNivel * (S.m?.turno || 0);
+  // Protegido: tras un golpe (parpadea), durante el impulso o recién aturdido; en la prórroga no hay peligros.
+  const protegido = () => S.k.inv > 0 || S.k.prot > 0 || !!S.prorroga;
   const tercio = () => (S.t < duracion() / 3 ? 0 : S.t < duracion() * 2 / 3 ? 1 : 2);
   const radioEntrega = () => C.taller.radioEntrega + C.taller.mesaPorNivel * (S.m?.mesa || 0);
   const radioK = () => C.kinzo.radio - (C.personajes[S.pj]?.radioMenos || 0) + C.kinzo.radioPorEngranaje * S.pila;
@@ -194,7 +198,7 @@
     botas:    { nombre: 'Sandalias ligeras',  max: 3, desc: () => 'La pila te frena menos' },
     sombrero: { nombre: 'Sombrero ancho',     max: 2, desc: () => 'Caben 3 engranajes más en la pila' },
     mesa:     { nombre: 'Mesa ancha',         max: 2, desc: () => 'Entregas en el taller desde más lejos' },
-    turno:    { nombre: 'Turno largo',        max: 2, desc: () => `La jornada dura ${C.partida.turnoPorNivel} segundos más` },
+    turno:    { nombre: 'Turno largo',        max: 2, desc: () => `La partida dura ${MJ().turnoPorNivel} segundos más` },
     tuerca:   { nombre: 'Tuerca de repuesto', max: 2, desc: () => 'Aguantas un golpe más sin entregar' },
     oido:     { nombre: 'Oído fino',          max: 2, desc: () => 'El vapor avisa antes de salir' }
   };
@@ -207,49 +211,54 @@
   const multTotal = () => multRacha() * S.multRango;
 
   // ---------- retos y rango (estilo Subway Surfers) ----------
+  // Textos de cada tipo de reto; los niveles de cada modo están en config.js (retos).
   const RETOS = {
-    pila:    { niveles: [4, 5, 6, 7, 8, 9, 10, 12], txt: n => `Entrega una pila de ${n}`, stat: 'pilaMax' },
-    pelos:   { niveles: [2, 3, 4, 5, 6, 8, 10],     txt: n => `Esquiva ${n} vapores por los pelos`, stat: 'pelos' },
-    racha:   { niveles: [3, 4, 5, 6, 8, 10],        txt: n => `Haz ${n} entregas seguidas sin golpe`, stat: 'rachaMax' },
-    aguanta: { niveles: [60, 90, 120, 150, 180],    txt: n => `Aguanta ${n} segundos`, stat: 't' },
-    puntos:  { niveles: [300, 800, 1500, 2500, 4000, 6000, 9000], txt: n => `Consigue ${n} puntos`, stat: 'puntos' },
-    mejoras: { niveles: [2, 3, 4, 5, 6, 7],         txt: n => `Elige ${n} mejoras en una partida`, stat: 'mejoras' },
-    ratas:   { niveles: [2, 4, 6, 8, 10],           txt: n => `Recupera ${n} engranajes de las ratas`, stat: 'rescatados' }
+    pila:     { txt: n => `Entrega una pila de ${n}`, stat: 'pilaMax' },
+    pelos:    { txt: n => `Esquiva ${n} vapores por los pelos`, stat: 'pelos' },
+    racha:    { txt: n => `Haz ${n} entregas seguidas sin golpe`, stat: 'rachaMax' },
+    aguanta:  { txt: n => `Aguanta ${n} segundos`, stat: 't' },
+    puntos:   { txt: n => `Consigue ${n} puntos`, stat: 'puntos' },
+    mejoras:  { txt: n => `Elige ${n} mejoras en una partida`, stat: 'mejoras' },
+    ratas:    { txt: n => `Recupera ${n} engranajes de las ratas`, stat: 'rescatados' },
+    esquivas: { txt: n => `Libra ${n} peligros con el impulso`, stat: 'esquivas' }
   };
-  function leerMeta() {
-    let m = null; try { m = JSON.parse(almacen.get('kinzo-meta') || 'null'); } catch { /* corrupto */ }
+  // Récord y retos guardados por modo. La jornada conserva las claves de antes (v1–v4 eran de 3 minutos).
+  const CLAVE = { rapido: { record: 'kinzo-record-rapido', meta: 'kinzo-meta-rapido' }, jornada: { record: 'kinzo-record', meta: 'kinzo-meta' } };
+  function leerMeta(mj) {
+    const niveles = C.retos[mj];
+    let m = null; try { m = JSON.parse(almacen.get(CLAVE[mj].meta) || 'null'); } catch { /* corrupto */ }
     if (!m || !Array.isArray(m.retos)) m = { rango: 0, retos: [] };
-    m.rango = numero(m.rango);
-    m.retos = m.retos.filter(r => r && RETOS[r.tipo] && numero(r.n) > 0).map(r => ({ tipo: r.tipo, n: numero(r.n) })).slice(0, 3);
+    m.mj = mj; m.rango = numero(m.rango);
+    m.retos = m.retos.filter(r => r && RETOS[r.tipo] && niveles[r.tipo] && numero(r.n) > 0).map(r => ({ tipo: r.tipo, n: numero(r.n) })).slice(0, 3);
     while (m.retos.length < 3) m.retos.push(nuevoReto(m));
     return m;
   }
   function nuevoReto(m) {
-    const usados = new Set(m.retos.map(r => r.tipo)), libres = Object.keys(RETOS).filter(t => !usados.has(t));
-    const tipo = libres[Math.floor(Math.random() * libres.length)], niv = RETOS[tipo].niveles;
+    const usados = new Set(m.retos.map(r => r.tipo)), libres = Object.keys(C.retos[m.mj]).filter(t => RETOS[t] && !usados.has(t));
+    const tipo = libres[Math.floor(Math.random() * libres.length)], niv = C.retos[m.mj][tipo];
     const i = clamp(Math.floor(m.rango * .6) + Math.floor(Math.random() * 2), 0, niv.length - 1);
     return { tipo, n: niv[i] };
   }
   const numero = v => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? n : 0; }; // lectura saneada (sin NaN)
-  const guardarMeta = m => almacen.set('kinzo-meta', JSON.stringify(m));
+  const guardarMeta = m => { const { mj, ...datos } = m; almacen.set(CLAVE[mj].meta, JSON.stringify(datos)); };
   const textoReto = r => RETOS[r.tipo].txt(r.n);
   let META = null; // se lee tras definir el almacén
 
   function nuevaPartida() {
     elegirMundo(); resize();
     Object.assign(S, { modo: 'juego', t: 0, puntos: 0, pila: 0, golpes: 0, entregados: 0, entregas: 0, motivo: '',
-      engranajes: [], vapores: [], chispas: [], parts: [], textos: [], tutorial: 3, sigEngr: 0, sigVapor: 0, sigChispa: C.chispas.empiezan, vaporOn: false, temblor: 0, destello: 0,
-      m: { ...modsVacios(), ...(C.personajes[S.pj]?.mejoras || {}) }, ratas: [], sigRata: C.ratas.empiezan, racha: 0, nivel: 0, pendiente: false, banner: null,
-      record: numero(almacen.get('kinzo-record')), batido: false,
+      engranajes: [], vapores: [], chispas: [], parts: [], textos: [], tutorial: 3, sigEngr: 0, sigVapor: 0, sigChispa: MJ().chispasEmpiezan, vaporOn: false, temblor: 0, destello: 0,
+      m: { ...modsVacios(), ...(C.personajes[S.pj]?.mejoras || {}) }, ratas: [], sigRata: MJ().ratasEmpiezan, racha: 0, nivel: 0, pendiente: false, banner: null,
+      record: numero(almacen.get(CLAVE[S.mj].record)), batido: false, tPila: 0, ultimaLlamada: false, prorroga: null, enMano: 0, burbuja: 0,
       multRango: 1 + Math.min(META.rango, C.rango.maximo) * C.rango.bonoPorNivel,
-      st: { pilaMax: 0, pelos: 0, rachaMax: 0, t: 0, puntos: 0, mejoras: 0, rescatados: 0 } });
+      st: { pilaMax: 0, pelos: 0, rachaMax: 0, t: 0, puntos: 0, mejoras: 0, rescatados: 0, esquivas: 0, impulsos: 0, cebos: 0, aturdidos: 0 } });
     META.retos.forEach(r => { r.hecho = false; });
-    Object.assign(S.k, { x: W / 2, y: lerp(L.area.y0, L.area.y1, .5), dir: 1, paso: 0, inv: 0, incl: 0, vx: 0, vy: 0 });
+    Object.assign(S.k, { x: W / 2, y: lerp(L.area.y0, L.area.y1, .5), dir: 1, paso: 0, inv: 0, incl: 0, vx: 0, vy: 0, imp: 0, recarga: 0, ix: 0, iy: 0, aturdido: 0, prot: 0 });
     // Primer engranaje a la vista, hacia el lado contrario del taller.
     ponerEngranaje(L.vertical ? { x: W / 2 + 120, y: S.k.y - 90 } : { x: S.k.x + 170, y: S.k.y - 40 });
   }
-  function ponerEngranaje(p, v) {
-    S.engranajes.push({ x: clamp(p.x, L.area.x0 + 20, L.area.x1 - 20), y: clamp(p.y, L.area.y0 + 20, L.area.y1 - 20),
+  function ponerEngranaje(p, v, esCebo = false) {
+    S.engranajes.push({ cebo: esCebo, x: clamp(p.x, L.area.x0 + 20, L.area.x1 - 20), y: clamp(p.y, L.area.y0 + 20, L.area.y1 - 20),
       vx: v?.x || 0, vy: v?.y || 0, rot: rnd() * TAU, giro: (rnd() - .5) * 1.4, quieto: v ? .45 : 0, nace: 0 });
   }
   function sitioLibre(lejos) {
@@ -265,13 +274,15 @@
 
   // ---------- entrada ----------
   const teclas = new Set();
-  const joy = { id: null, ox: 0, oy: 0, x: 0, y: 0, dx: 0, dy: 0 };
+  const joy = { id: null, ox: 0, oy: 0, x: 0, y: 0, dx: 0, dy: 0, tToque: -9, xToque: 0, yToque: 0 };
   addEventListener('keydown', e => {
     const k = e.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'w', 'a', 's', 'd'].includes(k)) e.preventDefault();
     if (e.repeat) return;
     teclas.add(k);
     if (k === ' ' && S.modo === 'juego') soltar();
+    if ((k === 'shift' || k === 'j') && S.modo === 'juego') impulso();
+    if (k === 'c' && S.modo === 'juego') cebo();
     if ((k === 'p' || k === 'escape') && (S.modo === 'juego' || S.modo === 'pausa')) alternarPausa();
     if (k === 'enter' && S.modo === 'titulo') empezar();
     if (S.modo === 'mejora' && ['1', '2', '3'].includes(k)) elegirMejora(Number(k) - 1);
@@ -283,7 +294,13 @@
   cv.addEventListener('pointerdown', e => {
     if (e.pointerType === 'touch') document.body.classList.add('tactil');
     if (S.modo !== 'juego') return;
-    if (joy.id === null) { joy.id = e.pointerId; joy.ox = joy.x = e.clientX; joy.oy = joy.y = e.clientY; joy.dx = joy.dy = 0; cv.setPointerCapture?.(e.pointerId); }
+    if (joy.id === null) {
+      // Doble toque rápido en el mismo sitio: impulso hacia donde vas.
+      const ahora = performance.now() / 1000, I = C.impulso;
+      if (ahora - joy.tToque < I.dobleToque && Math.hypot(e.clientX - joy.xToque, e.clientY - joy.yToque) < I.dobleToqueDistancia) { impulso(); joy.tToque = -9; }
+      else { joy.tToque = ahora; joy.xToque = e.clientX; joy.yToque = e.clientY; }
+      joy.id = e.pointerId; joy.ox = joy.x = e.clientX; joy.oy = joy.y = e.clientY; joy.dx = joy.dy = 0; cv.setPointerCapture?.(e.pointerId);
+    }
     else soltar(); // segundo dedo: soltar de golpe
   });
   cv.addEventListener('pointermove', e => {
@@ -346,13 +363,25 @@
     nivel: () => [659, 784, 988, 1318].forEach((f, i) => tono(f, .22, 'triangle', .2, null, i * .06)),
     record: () => [784, 988, 1175, 1568, 1976].forEach((f, i) => tono(f, .28, 'square', .1, null, i * .08)),
     reto: () => { tono(1046, .15, 'triangle', .18); tono(1568, .3, 'triangle', .16, null, .1); },
-    rata: () => { for (let i = 0; i < 3; i++) tono(2200 - i * 300, .05, 'square', .08, 1600, i * .06); }
+    rata: () => { for (let i = 0; i < 3; i++) tono(2200 - i * 300, .05, 'square', .08, 1600, i * .06); },
+    impulso: () => { ruido(.18, 'bandpass', 1800, .16); tono(520, .12, 'triangle', .12, 980); },
+    llamada: () => { tono(988, .14, 'square', .1); tono(988, .14, 'square', .1, null, .2); tono(1318, .25, 'square', .1, null, .4); }
   };
-  META = leerMeta(); guardarMeta(META);
+  // Modo elegido (se recuerda) y su meta (retos y rango).
+  { const g = almacen.get('kinzo-modo'); S.mj = C.modos[g] ? g : C.modoInicial; }
+  const METAS = Object.fromEntries(Object.keys(C.modos).map(mj => [mj, leerMeta(mj)]));
+  Object.values(METAS).forEach(guardarMeta);
+  META = METAS[S.mj];
 
   // ---------- reglas ----------
+  // El impulso libra del peligro: cuenta como esquiva (una vez por peligro y por impulso).
+  function esquiva(origen) {
+    const k = S.k; if (k.prot <= 0 || !k.libres || k.libres.has(origen)) return;
+    k.libres.add(origen); S.st.esquivas++; texto(k.x, k.y - 100, '¡Esquiva!', '#9ff3e4'); SFX.pelos();
+  }
   function golpe(origen) {
-    if (S.k.inv > 0) return;
+    if (S.k.prot > 0) return esquiva(origen);
+    if (protegido()) return;
     S.k.inv = C.kinzo.invulnerable; S.golpes++; S.temblor = .35; SFX.golpe(); vibrar(70);
     if (S.racha >= 2) texto(S.k.x, S.k.y - 110, 'Racha perdida', '#c9a98a');
     S.racha = 0;
@@ -363,22 +392,60 @@
     }
     S.pila -= n;
     if (n) texto(S.k.x, S.k.y - 80, `−${n}`, '#ff8f7a');
-    if (S.golpes >= golpesMax()) terminar('golpes');
+    if (S.golpes >= golpesMax()) {
+      if (C.golpes.terminaPartida) return terminar('golpes');
+      // Castigo suavizado (v5): aturdido un momento, se cae toda la pila, recupera las tuercas y queda protegido.
+      const G = C.golpes; S.st.aturdidos++;
+      for (let i = 0; i < S.pila; i++) { const a = rnd() * TAU, v = 120 + rnd() * 120; ponerEngranaje({ x: S.k.x, y: S.k.y - 30 }, { x: Math.cos(a) * v, y: Math.sin(a) * v }); }
+      S.pila = 0; S.golpes = 0; S.k.aturdido = G.aturdido; S.k.inv = G.aturdido + G.invulnerableTrasAturdir;
+      S.banner = { s: '¡Aturdido!', sub: 'Recoge la pila: tienes las tuercas de nuevo', t: 0 }; vibrar([60, 40, 120]);
+    }
+  }
+  // Impulso corto hacia donde vas (o hacia donde miras si estás quieto). Protege mientras dura; luego recarga.
+  function impulso() {
+    const k = S.k, I = C.impulso;
+    if (S.modo !== 'juego' || k.recarga > 0 || k.aturdido > 0) return false;
+    const d = direccion(); let dx = d.x, dy = d.y;
+    if (!dx && !dy) { const m = Math.hypot(k.vx, k.vy); if (m > 20) { dx = k.vx / m; dy = k.vy / m; } else dx = k.dir; }
+    const m = Math.hypot(dx, dy); k.ix = dx / m; k.iy = dy / m;
+    k.imp = I.duracion; k.prot = I.invulnerable; k.recarga = I.recarga; k.libres = new Set(); S.st.impulsos++;
+    SFX.impulso(); vibrar(12);
+    for (let i = 0; i < 10; i++) S.parts.push({ x: k.x + (rnd() - .5) * 20, y: k.y - 4, vx: -k.ix * (60 + rnd() * 80), vy: -k.iy * 60 - rnd() * 40, vida: .45, t: 0, tipo: 'vapor', r: 5 + rnd() * 5 });
+    return true;
+  }
+  // Cebo: suelta solo unos pocos engranajes detrás de ti; las ratas cercanas van a por ellos.
+  function cebo() {
+    const k = S.k;
+    if (S.modo !== 'juego' || !S.pila) return false;
+    const n = Math.min(C.cebo.engranajes, S.pila);
+    for (let i = 0; i < n; i++) {
+      const a = Math.atan2(-(k.vy || 0), -(k.vx || k.dir)) + (rnd() - .5) * 1.2, v = C.cebo.lanzamiento * (.85 + rnd() * .3);
+      ponerEngranaje({ x: k.x, y: k.y - 20 }, { x: Math.cos(a) * v, y: Math.sin(a) * v }, true);
+    }
+    S.pila -= n; S.st.cebos++; if (!S.pila) S.tPila = 0;
+    texto(k.x, k.y - 90, 'Cebo', '#ffd08a'); SFX.soltar();
+    return true;
   }
   function soltar() {
     if (S.modo !== 'juego' || !S.pila) return;
     for (let i = 0; i < S.pila; i++) { const a = rnd() * TAU, v = 90 + rnd() * 90; ponerEngranaje({ x: S.k.x, y: S.k.y - 20 }, { x: Math.cos(a) * v, y: Math.sin(a) * v }); }
     S.pila = 0; SFX.soltar();
   }
+  // Valor de una entrega (v5): crece con la pila pero no al cuadrado, y premia entregar pronto.
+  const rapidez = seg => Math.round((1 + C.puntos.bonoRapida * clamp(1 - seg / C.puntos.ventanaRapida, 0, 1)) * 10) / 10;
+  const valorBase = n => C.puntos.porEngranaje * n * (1 + C.puntos.bonoPila * (n - 1));
+  const valorEntrega = (n, seg, mr = multRacha()) => Math.round(valorBase(n) * rapidez(seg) * mr * S.multRango);
   function entregar() {
-    const n = S.pila, mr = multRacha(), pts = Math.round(C.puntos.porEngranaje * n * n * mr * S.multRango);
+    const n = S.pila, mr = multRacha(), rp = rapidez(S.t - S.tPila), pts = valorEntrega(n, S.t - S.tPila, mr);
+    S.ultima = { n, seg: S.t - S.tPila, mr, rp, pts };
     S.puntos += pts; S.entregados += n; S.entregas++; S.golpes = 0; S.pila = 0;
     S.racha++; S.st.rachaMax = Math.max(S.st.rachaMax, S.racha); S.st.pilaMax = Math.max(S.st.pilaMax, n);
     S.destello = 1; SFX.entregar(n); vibrar(n >= 5 ? [20, 40, 30] : 18);
-    const extra = [n > 1 ? `×${n}` : '', mr > 1 ? `racha ×${mr}` : ''].filter(Boolean).join(' · ');
+    const extra = [n > 1 ? `pila de ${n}` : '', rp > 1 ? `rápida ×${rp}` : '', mr > 1 ? `racha ×${mr}` : ''].filter(Boolean).join(' · ');
     texto(L.taller.x, L.taller.y - 110, `+${pts}`, '#ffd08a', extra);
     if (!S.batido && S.record > 0 && S.puntos > S.record) { S.batido = true; S.banner = { s: '¡NUEVO RÉCORD!', t: 0 }; SFX.record(); vibrar([40, 60, 40, 60, 80]); }
-    if (S.nivel < C.mejoras.umbrales.length && S.puntos >= C.mejoras.umbrales[S.nivel]) S.pendiente = true;
+    const umb = MJ().umbrales;
+    if (!S.prorroga && S.nivel < umb.length && S.puntos >= umb[S.nivel]) S.pendiente = true;
     for (let i = 0; i < 14 + n * 4; i++) { const a = rnd() * TAU, v = 80 + rnd() * 220; S.parts.push({ x: L.taller.x, y: L.taller.y - 74, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, vida: .6 + rnd() * .5, t: 0, tipo: i % 3 ? 'brasa' : 'verdin' }); }
   }
   function texto(x, y, s, col, extra = '') {
@@ -439,12 +506,15 @@
     S.modo = 'fin'; S.motivo = motivo; joy.id = null;
     comprobarRetos();
     const prev = S.record, nuevo = S.puntos > prev;
-    if (nuevo) almacen.set('kinzo-record', String(S.puntos));
+    if (nuevo) almacen.set(CLAVE[S.mj].record, String(S.puntos));
     SFX.fin(motivo === 'tiempo'); vibrar(motivo === 'tiempo' ? [30, 50, 30] : 120);
-    $('#t3').textContent = { tiempo: '¡Jornada completa!', golpes: 'Demasiado vapor' }[motivo];
-    $('#motivo').textContent = { tiempo: 'El Taller de Pikra cierra por hoy.', golpes: `${golpesMax()} golpes seguidos sin entregar.` }[motivo];
+    $('#t3').textContent = { tiempo: S.mj === 'rapido' ? '¡Tiempo!' : '¡Jornada completa!', golpes: 'Demasiado vapor' }[motivo];
+    $('#motivo').textContent = { tiempo: S.enMano ? `El taller cierra. La pila en mano cuenta poco: +${S.enMano}.` : 'El Taller de Pikra cierra por hoy.', golpes: `${golpesMax()} golpes seguidos sin entregar.` }[motivo];
     $('#puntosFin').textContent = S.puntos;
-    $('#datosFin').textContent = S.entregas ? `${S.entregados} engranajes en ${S.entregas} ${S.entregas === 1 ? 'viaje' : 'viajes'} · pila mayor ${S.st.pilaMax}` : 'Ninguna entrega esta vez';
+    $('#modoFin').textContent = `${C.personajes[S.pj].nombre} · Partida ${MJ().nombre.toLowerCase()} (${MJ().etiqueta})`;
+    $('#datosFin').textContent = S.entregas ? `${S.entregados} engranajes en ${S.entregas} ${S.entregas === 1 ? 'viaje' : 'viajes'} · pila máxima ${S.st.pilaMax}` : 'Ninguna entrega esta vez';
+    S.resumen = { puntos: S.puntos, record: Math.max(prev, S.puntos), nuevo, pj: C.personajes[S.pj].nombre, modo: MJ().nombre, etiqueta: MJ().etiqueta, pilaMax: S.st.pilaMax };
+    $('#compartidoFin').textContent = '';
     // «Te faltaron X»: la distancia al récord es lo que pide otra partida.
     $('#recordFin').textContent = nuevo ? (prev ? `¡Nuevo récord! (antes ${prev})` : '¡Primer récord!') : `Te faltaron ${prev - S.puntos} para tu récord (${prev})`;
     // Cobrar retos cumplidos: suben el rango y se cambian por otros nuevos.
@@ -464,9 +534,14 @@
   function paso(dt) {
     S.t += dt;
     const k = S.k, tr = tercio();
-    // Movimiento: más pila = más lento.
-    const d = direccion(), v = velK();
-    k.vx = lerp(k.vx, d.x * v, Math.min(1, dt * 14)); k.vy = lerp(k.vy, d.y * v, Math.min(1, dt * 14));
+    // Movimiento: más pila = más lento. Durante el impulso, velocidad fija en su dirección; aturdido, quieto.
+    const d = k.aturdido > 0 ? { x: 0, y: 0 } : direccion(), v = velK(), I = C.impulso;
+    if (k.imp > 0) {
+      const vi = I.velocidad * Math.max(I.velocidadMinimaCargado, v / C.kinzo.velocidad);
+      k.vx = k.ix * vi; k.vy = k.iy * vi;
+      if (rnd() < .5) S.parts.push({ x: k.x, y: k.y - 6, vx: 0, vy: -20, vida: .35, t: 0, tipo: 'vapor', r: 6 + rnd() * 4 });
+    } else { k.vx = lerp(k.vx, d.x * v, Math.min(1, dt * 14)); k.vy = lerp(k.vy, d.y * v, Math.min(1, dt * 14)); }
+    k.imp = Math.max(0, k.imp - dt); k.prot = Math.max(0, k.prot - dt); k.recarga = Math.max(0, k.recarga - dt); k.aturdido = Math.max(0, k.aturdido - dt);
     const r = radioK();
     k.x = clamp(k.x + k.vx * dt, L.area.x0 + r * .6, L.area.x1 - r * .6);
     k.y = clamp(k.y + k.vy * dt, L.area.y0 + 10, L.area.y1 - 4);
@@ -489,7 +564,7 @@
       const g = S.engranajes[i];
       if (g.quieto > 0 || S.pila >= pilaMax()) continue;
       if (Math.hypot(g.x - k.x, g.y - (k.y - 8)) < C.engranajes.radioRecogida + 18 * S.m.iman + r) {
-        S.engranajes.splice(i, 1); S.pila++; SFX.coger();
+        S.engranajes.splice(i, 1); if (!S.pila) S.tPila = S.t; S.pila++; SFX.coger();
         for (let j = 0; j < 6; j++) S.parts.push({ x: g.x, y: g.y, vx: (rnd() - .5) * 120, vy: -60 - rnd() * 80, vida: .4, t: 0, tipo: 'cobre' });
       }
     }
@@ -499,15 +574,15 @@
         S.tutorial--;
         if (S.tutorial > 0) ponerEngranaje(sitioLibre(260 + (3 - S.tutorial) * 90));
       }
-    } else if (S.t >= S.sigEngr && S.engranajes.length < C.engranajes.enSueloMaximo[tr]) {
+    } else if (!S.prorroga && S.t >= S.sigEngr && S.engranajes.length < C.engranajes.enSueloMaximo[tr]) {
       ponerEngranaje(sitioLibre()); S.sigEngr = S.t + C.engranajes.cadaAparicion;
     }
     // Entrega en el banco del Taller de Pikra.
     if (S.pila > 0 && dist(k, L.taller) < radioEntrega() + r) entregar();
     S.destello = Math.max(0, S.destello - dt * 1.1);
     // Vapor.
-    if (!S.vaporOn && (S.entregados + S.pila >= C.vapor.primeroTrasEntregados || S.t >= C.vapor.primeroComoTarde)) { S.vaporOn = true; S.sigVapor = S.t + .6; S.primerVapor = true; }
-    if (S.vaporOn && S.t >= S.sigVapor) {
+    if (!S.vaporOn && (S.entregados + S.pila >= C.vapor.primeroTrasEntregados || S.t >= MJ().vaporComoTarde)) { S.vaporOn = true; S.sigVapor = S.t + .6; S.primerVapor = true; }
+    if (S.vaporOn && !S.prorroga && S.t >= S.sigVapor) {
       const libres = L.rejillas.filter(p => !S.vapores.some(v => v.p === p) && dist(p, L.taller) > 90 && dist(p, L.ayudante) > 70);
       if (libres.length) {
         // A menudo, la rejilla más cercana a donde va Kinzo (obliga a leer el aviso).
@@ -525,11 +600,11 @@
       if (v.fase === 'chorro') {
         if (rnd() < dt * 40) S.parts.push({ x: v.p.x + (rnd() - .5) * 40, y: v.p.y, vx: (rnd() - .5) * 40, vy: -120 - rnd() * 120, vida: .9, t: 0, tipo: 'vapor', r: 10 + rnd() * 14 });
         const dv = Math.hypot(k.x - v.p.x, (k.y - 10 - v.p.y) * 1.2) - (C.vapor.radio + r * .6);
-        if (dv < 0) { if (k.inv <= 0) v.toco = true; golpe(v.p); }
+        if (dv < 0) { if (!protegido()) v.toco = true; golpe(v.p); }
         v.roce = Math.min(v.roce ?? 1e9, dv);
         if (v.t >= C.vapor.duracion) {
           // «¡Por los pelos!»: el chorro te rozó sin tocarte.
-          if (!v.toco && v.roce >= 0 && v.roce < C.porLosPelos.margen && k.inv <= 0) {
+          if (!v.toco && v.roce >= 0 && v.roce < C.porLosPelos.margen && !protegido()) {
             const pts = Math.round(C.porLosPelos.puntos * S.multRango); S.puntos += pts; S.st.pelos++;
             texto(k.x, k.y - 96, '¡Por los pelos!', '#9ff3e4', `+${pts}`); SFX.pelos(); vibrar(15);
           }
@@ -538,7 +613,7 @@
       }
     }
     // Chispas que cruzan en línea recta.
-    if (S.t >= C.chispas.empiezan && S.t >= S.sigChispa) {
+    if (!S.prorroga && S.t >= MJ().chispasEmpiezan && S.t >= S.sigChispa) {
       const lado = Math.floor(rnd() * 4), a = L.area, m = 10;
       const o = [{ x: a.x0 - m, y: lerp(a.y0, a.y1, rnd()) }, { x: a.x1 + m, y: lerp(a.y0, a.y1, rnd()) }, { x: lerp(a.x0, a.x1, rnd()), y: a.y0 - m }, { x: lerp(a.x0, a.x1, rnd()), y: a.y1 + m }][lado];
       const fin = { x: k.x + (rnd() - .5) * 160, y: k.y + (rnd() - .5) * 160 };
@@ -556,17 +631,24 @@
     }
     // Ratas de hollín: pasean, te persiguen si vas cargado, roban y huyen con el botín.
     const R = C.ratas;
-    if (S.t >= S.sigRata && S.ratas.length < R.maximas[tr]) {
+    if (!S.prorroga && S.t >= S.sigRata && S.ratas.length < R.maximas[tr]) {
       const izq = rnd() < .5, a = L.area;
       S.ratas.push({ x: izq ? a.x0 - 10 : a.x1 + 10, y: lerp(a.y0 + 40, a.y1 - 40, rnd()), vx: 0, vy: 0, dir: izq ? 1 : -1, modo: 'vaga', meta: sitioLibre(60), lleva: 0, paso: 0, t: 0 });
-      S.sigRata = S.t + R.cada * (.8 + rnd() * .4);
+      S.sigRata = S.t + MJ().ratasCada * (.8 + rnd() * .4);
     }
     for (let i = S.ratas.length - 1; i >= 0; i--) {
       const ra = S.ratas[i]; ra.t += dt;
       const dK = dist(ra, k);
-      if (ra.modo !== 'huye') ra.modo = S.pila >= R.persigueDesde && dK < R.vision && k.inv <= 0 ? 'persigue' : 'vaga';
+      // Un cebo cercano manda: la rata va a por él antes que a por Kinzo.
+      let ceboCerca = null;
+      if (ra.modo !== 'huye') for (const g of S.engranajes) if (g.cebo && dist(g, ra) < C.cebo.alcance && (!ceboCerca || dist(g, ra) < dist(ceboCerca, ra))) ceboCerca = g;
+      if (ra.modo !== 'huye') ra.modo = ceboCerca ? 'cebo' : S.pila >= R.persigueDesde && dK < R.vision && !protegido() ? 'persigue' : 'vaga';
       let obj, vel;
       if (ra.modo === 'huye') { obj = { x: ra.x < W / 2 ? -80 : W + 80, y: ra.y }; vel = R.velocidadHuye; }
+      else if (ra.modo === 'cebo') {
+        obj = ceboCerca; vel = C.cebo.velocidadRata;
+        if (dist(ra, ceboCerca) < R.radio + 12) { S.engranajes.splice(S.engranajes.indexOf(ceboCerca), 1); ra.lleva++; ra.modo = 'huye'; SFX.rata(); }
+      }
       else if (ra.modo === 'persigue') { obj = k; vel = R.velocidadPersigue; }
       else { if (dist(ra, ra.meta) < 20 || ra.t > 6) { ra.meta = sitioLibre(60); ra.t = 0; } obj = ra.meta; vel = R.velocidad; }
       const ang = Math.atan2(obj.y - ra.y, obj.x - ra.x);
@@ -579,7 +661,8 @@
         if (df < R.distanciaTaller) { const a2 = Math.atan2(ra.y - L.taller.y, ra.x - L.taller.x); ra.x = L.taller.x + Math.cos(a2) * R.distanciaTaller; ra.y = L.taller.y + Math.sin(a2) * R.distanciaTaller; }
       }
       const toca = Math.hypot(ra.x - k.x, ra.y - (k.y - 6)) < R.radio + r;
-      if (toca && ra.modo !== 'huye' && S.pila > 0 && k.inv <= 0) {
+      if (toca && ra.modo !== 'huye' && S.pila > 0 && k.prot > 0) esquiva(ra);
+      else if (toca && ra.modo !== 'huye' && S.pila > 0 && !protegido()) {
         // Roba: se lleva engranajes y sale corriendo hacia el borde más cercano.
         const n = Math.min(R.roba, S.pila); S.pila -= n; ra.lleva = n; ra.modo = 'huye'; k.inv = .6;
         texto(k.x, k.y - 90, `¡Rata! −${n}`, '#ff8f7a'); SFX.rata(); vibrar(40);
@@ -600,7 +683,25 @@
     S.temblor = Math.max(0, S.temblor - dt);
     if (S.banner) { S.banner.t += dt; if (S.banner.t > 2.2) S.banner = null; }
     comprobarRetos();
-    if (S.t >= duracion()) { terminar('tiempo'); return; }
+    // Última llamada (v5): aviso de Pikra en los últimos segundos y prórroga sin peligros si llevas pila.
+    const U = C.ultimaLlamada, quedan = duracion() - S.t;
+    if (!S.ultimaLlamada && quedan <= U.aviso && quedan > 0) {
+      S.ultimaLlamada = true; S.burbuja = 1; S.banner = { s: '¡Última llamada!', sub: 'Pikra cierra el taller: entrega lo que lleves', t: 0 }; SFX.llamada(); vibrar([30, 60, 30]);
+    }
+    if (S.prorroga) {
+      S.prorroga.t += dt;
+      if (!S.pila) { terminar('tiempo'); return; }
+      if (S.prorroga.t >= U.prorroga) {
+        S.enMano = Math.round(S.pila * U.pilaEnManoPorEngranaje * S.multRango); S.puntos += S.enMano; S.pila = 0;
+        terminar('tiempo'); return;
+      }
+    } else if (quedan <= 0) {
+      if (S.pila > 0 && U.prorroga > 0) {
+        S.prorroga = { t: 0 }; S.vapores = []; S.chispas = []; S.pendiente = false;
+        for (const ra of S.ratas) if (ra.modo !== 'huye') ra.modo = 'huye';
+        S.banner = { s: '¡Prórroga!', sub: `${U.prorroga} s para entregar la pila`, t: 0 }; SFX.llamada();
+      } else { terminar('tiempo'); return; }
+    }
     if (S.pendiente && S.modo === 'juego') abrirMejoras();
   }
 
@@ -666,10 +767,13 @@
     }
     ctx.globalCompositeOperation = 'source-over';
     // Indicador sin texto para el primer minuto: flecha sobre el engranaje o el taller.
-    if (S.modo === 'juego' && S.entregas < 2) {
+    // En la última llamada y la prórroga, flecha al taller siempre que lleves engranajes, y una guía desde Kinzo.
+    const final = S.modo === 'juego' && S.pila > 0 && (S.ultimaLlamada || S.prorroga);
+    if (S.modo === 'juego' && (S.entregas < 2 || final)) {
       const obj = S.pila > 0 ? { x: L.taller.x, y: L.taller.y - 100 } : S.engranajes[0] ? { x: S.engranajes[0].x, y: S.engranajes[0].y - 34 } : null;
       if (obj) flecha(obj.x, obj.y + Math.sin(ahora / 180) * 6);
     }
+    if (final) guia(S.k, L.taller, ahora);
     // Textos flotantes.
     for (const t of S.textos) {
       const a = 1 - t.t / 1.2;
@@ -727,9 +831,19 @@
     ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.beginPath(); ctx.ellipse(g.x, g.y + 9, s * .45, s * .16, 0, 0, TAU); ctx.fill();
     const by = g.y - 6 + (g.vx || g.vy ? 0 : Math.sin(ahora / 300 + g.rot) * 2);
     if (!g.quieto && !(g.vx || g.vy)) halo(ctx, g.x, by, 30, 'rgba(255,160,80,.14)');
+    if (g.cebo) { ctx.strokeStyle = `rgba(255,208,138,${.4 + .3 * Math.sin(ahora / 150)})`; ctx.lineWidth = 2; ctx.setLineDash([4, 5]); ctx.beginPath(); ctx.ellipse(g.x, g.y + 9, 20, 7, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
     ctx.save(); ctx.translate(g.x, by); ctx.rotate(g.rot); ctx.globalAlpha = g.quieto > 0 ? .7 : 1;
     if (gearSprite) ctx.drawImage(gearSprite, -s / 2, -s / 2, s, s); else engranajeForma(ctx, 0, 0, s / 2, 8, '#b8693a', '#24170e');
     ctx.restore(); ctx.globalAlpha = 1;
+  }
+  // Guía de la última llamada: puntos que van de Kinzo al taller.
+  function guia(de, a, ahora) {
+    const dx = a.x - de.x, dy = a.y - 40 - (de.y - 30), d = Math.hypot(dx, dy); if (d < 90) return;
+    const n = Math.min(12, Math.floor(d / 40)), fase = (ahora / 400) % 1;
+    for (let i = 1; i < n; i++) {
+      const k = (i + fase) / n, x = de.x + dx * k, y = de.y - 30 + dy * k;
+      ctx.fillStyle = `rgba(63,224,200,${.25 + .5 * (1 - k)})`; ctx.beginPath(); ctx.arc(x, y, 4, 0, TAU); ctx.fill();
+    }
   }
   function flecha(x, y) {
     ctx.fillStyle = '#ffd08a'; ctx.strokeStyle = '#3a1a06'; ctx.lineWidth = 3;
@@ -752,7 +866,7 @@
     ctx.fillStyle = '#c88a80'; ctx.beginPath(); ctx.arc(23, -9 + b * .3, 2, 0, TAU); ctx.fill();
     ctx.fillStyle = '#4a403b'; ctx.beginPath(); ctx.arc(7, -18 + b * .3, 4.5, 0, TAU); ctx.fill();
     ctx.fillStyle = '#8a6a62'; ctx.beginPath(); ctx.arc(7, -18 + b * .3, 2.4, 0, TAU); ctx.fill();
-    const caza = ra.modo === 'persigue';
+    const caza = ra.modo === 'persigue' || ra.modo === 'cebo';
     if (caza) halo(ctx, 14, -12, 9, 'rgba(255,120,40,.7)');
     ctx.fillStyle = caza ? '#ffb347' : '#d8c8b0'; ctx.beginPath(); ctx.arc(14, -12 + b * .3, 1.8, 0, TAU); ctx.fill();
     ctx.strokeStyle = 'rgba(210,190,170,.6)'; ctx.lineWidth = .8; ctx.beginPath(); ctx.moveTo(20, -9); ctx.lineTo(28, -12); ctx.moveTo(20, -8); ctx.lineTo(28, -6); ctx.stroke();
@@ -878,6 +992,18 @@
       ctx.scale(1, resp); dibujarHoja('pikra', saluda ? i + H.giros.length : i, C.personajes.pikra.alto * 1.12);
     } else { ctx.scale(1.12, 1.12); cuerpoPikra(false, 0); }
     ctx.restore();
+    // Bocadillo de la última llamada.
+    if (S.modo === 'juego' && (S.ultimaLlamada || S.prorroga)) bocadillo(p.x, p.y - 92, S.prorroga ? '¡Corre, que cierro!' : '¡Última llamada!', ahora);
+  }
+  function bocadillo(x, y, txt, ahora) {
+    ctx.save(); ctx.font = '900 16px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const w = ctx.measureText(txt).width + 24, h = 30, e = 1 + .05 * Math.sin(ahora / 120);
+    x = clamp(x, L.area.x0 + w / 2, L.area.x1 - w / 2);
+    ctx.translate(x, y); ctx.scale(e, e);
+    ctx.fillStyle = '#fff3dc'; redondo(ctx, -w / 2, -h / 2, w, h, 10); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-6, h / 2 - 1); ctx.lineTo(0, h / 2 + 9); ctx.lineTo(6, h / 2 - 1); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#c8713c'; ctx.lineWidth = 2; redondo(ctx, -w / 2, -h / 2, w, h, 10); ctx.stroke();
+    ctx.fillStyle = '#7a2a0a'; ctx.fillText(txt, 0, 1); ctx.restore();
   }
   // El personaje del jugador, con su sombra, el parpadeo tras un golpe y la pila encima.
   function kinzo(k, ahora) {
@@ -885,10 +1011,24 @@
     const anda3d = mueve && C.personajes[S.pj]?.hoja === 'kinzoPaseo' && listo(HOJA.kinzoPaseo); // el paseo 3D ya sube y baja
     const bob = anda3d ? 0 : mueve ? Math.abs(Math.sin(ph)) * 3 : Math.sin(ahora / 500) * 1;
     ctx.fillStyle = 'rgba(0,0,0,.42)'; ctx.beginPath(); ctx.ellipse(k.x, k.y + 2, r, r * .38, 0, 0, TAU); ctx.fill();
+    // Recarga del impulso: arco a los pies que se completa (verdín cuando está listo).
+    if (S.modo === 'juego' || S.modo === 'pausa') {
+      const lista = k.recarga <= 0, q = 1 - k.recarga / C.impulso.recarga, rr = r + 8;
+      ctx.save(); ctx.translate(k.x, k.y + 2); ctx.scale(1, .38); ctx.lineWidth = lista ? 3.5 : 3; ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(20,10,4,.55)'; ctx.beginPath(); ctx.arc(0, 0, rr, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = lista ? `rgba(63,224,200,${.55 + .25 * Math.sin(ahora / 200)})` : 'rgba(255,190,110,.8)';
+      ctx.beginPath(); ctx.arc(0, 0, rr, -Math.PI / 2, -Math.PI / 2 + TAU * q); ctx.stroke(); ctx.restore();
+    }
+    if (k.prot > 0) halo(ctx, k.x, k.y - 30, 60, 'rgba(160,240,230,.28)');
     if (k.inv > 0 && Math.floor(ahora / 80) % 2) ctx.globalAlpha = .45;
     ctx.save(); ctx.translate(k.x, k.y - bob); ctx.scale(k.dir * 1.15, 1.15); ctx.rotate(k.incl * .08 * k.dir);
     cuerpo(S.pj, mueve, ph);
     ctx.restore();
+    // Aturdido: estrellitas girando sobre la cabeza.
+    if (k.aturdido > 0) for (let i = 0; i < 4; i++) {
+      const a = ahora / 220 + i * TAU / 4, hy = k.y - (C.personajes[S.pj]?.altura || 70) - 6;
+      ctx.fillStyle = '#ffe08a'; ctx.beginPath(); ctx.arc(k.x + Math.cos(a) * 20, hy + Math.sin(a) * 6, 3.5, 0, TAU); ctx.fill();
+    }
     // Pila de engranajes sobre el sombrero: se balancea más cuanto más alta (y más ancho es el blanco).
     const n = S.pila, gs = 24, base = k.y - bob - (C.personajes[S.pj]?.altura || 70);
     for (let i = 0; i < n; i++) {
@@ -941,11 +1081,12 @@
       ctx.textBaseline = 'alphabetic';
     }
     // Reloj de la jornada: barra que se vacía con el tiempo y la cifra dentro.
-    const dur = duracion(), rest = Math.max(0, dur - S.t), seg = Math.ceil(rest), txt = `${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, '0')}`;
+    const dur = duracion(), rest = Math.max(0, dur - S.t), seg = Math.ceil(rest);
+    const txt = S.prorroga ? `Prórroga ${Math.ceil(Math.max(0, C.ultimaLlamada.prorroga - S.prorroga.t))}` : `${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, '0')}`;
     // Entre el panel y los botones si cabe; en pantallas estrechas, debajo de los botones de sonido y pausa.
     const ini = izq + pw + 12, libre = VW - ini - 120, bh = 30 * s, estrecho = libre < 110;
     const bw = estrecho ? Math.min(220, VW - ini - 10) : Math.min(300, libre);
-    const bx = estrecho ? VW - 10 - bw : Math.max(ini, (VW - bw) / 2), by = estrecho ? top + 54 : top + 4 * s, k = rest / dur, urge = seg <= 20;
+    const bx = estrecho ? VW - 10 - bw : Math.max(ini, (VW - bw) / 2), by = estrecho ? top + 54 : top + 4 * s, k = S.prorroga ? 1 - S.prorroga.t / C.ultimaLlamada.prorroga : rest / dur, urge = S.prorroga || seg <= C.ultimaLlamada.aviso;
     ctx.fillStyle = 'rgba(22,12,6,.82)'; redondo(ctx, bx, by, bw, bh, bh / 2); ctx.fill();
     ctx.strokeStyle = 'rgba(200,113,60,.7)'; ctx.lineWidth = 1.5; ctx.stroke();
     const gr = ctx.createLinearGradient(bx, 0, bx + bw, 0);
@@ -987,8 +1128,35 @@
   }
   function menu() { S.modo = 'titulo'; recordTitulo(); mostrar('titulo'); }
   function recordTitulo() {
-    const r = numero(almacen.get('kinzo-record')); $('#recordTitulo').textContent = r ? `Récord: ${r}` : '';
+    const r = numero(almacen.get(CLAVE[S.mj].record)); $('#recordTitulo').textContent = r ? `Récord (${MJ().nombre.toLowerCase()}): ${r}` : '';
     $('#rangoTitulo').textContent = textoRango(); pintarRetos($('#retosTitulo'), false);
+    document.querySelectorAll('.modo').forEach(b => { const on = b.dataset.modo === S.mj; b.classList.toggle('activo', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+  }
+  // Modo de juego (se recuerda): cada uno con su récord, sus retos y su rango.
+  function elegirModo(mj) { if (!C.modos[mj]) return; S.mj = mj; META = METAS[mj]; almacen.set('kinzo-modo', mj); recordTitulo(); }
+  document.querySelectorAll('.modo').forEach(b => b.addEventListener('click', () => elegirModo(b.dataset.modo)));
+  // Compartir el resultado: Web Share si existe; si no, copiar el texto. Sin enlaces a tienda ni precios.
+  function textoCompartir() {
+    const R = S.resumen; if (!R) return '';
+    return `Kinzo y los Engranajes · Partida ${R.modo.toLowerCase()} (${R.etiqueta}): ${R.puntos} puntos con ${R.pj}${R.nuevo ? ' (¡nuevo récord!)' : ` · récord ${R.record}`} · pila máxima ${R.pilaMax}.`;
+  }
+  async function compartir() {
+    const texto = textoCompartir(), url = /^https?:$/.test(location.protocol) ? location.origin + location.pathname : '', aviso = $('#compartidoFin');
+    if (!texto) return;
+    try {
+      if (navigator.share) { await navigator.share({ title: 'Kinzo y los Engranajes', text: texto, ...(url ? { url } : {}) }); aviso.textContent = '¡Compartido!'; return; }
+    } catch (e) { if (e?.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(url ? `${texto} ${url}` : texto); aviso.textContent = 'Copiado: pégalo donde quieras.'; }
+    catch { aviso.textContent = texto; } // sin portapapeles: el texto queda a la vista para copiarlo a mano
+  }
+  $('#btnCompartir').addEventListener('click', compartir);
+  // Botones táctiles: impulso (con su recarga dibujada) y cebo.
+  const boton = (id, f) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); f(); });
+  boton('#impulso', impulso); boton('#cebo', cebo);
+  function pintarBotones() {
+    const q = S.k.recarga > 0 ? 1 - S.k.recarga / C.impulso.recarga : 1;
+    $('#impulso').style.setProperty('--carga', q.toFixed(3)); $('#impulso').classList.toggle('listo', q >= 1);
+    $('#cebo').disabled = !S.pila;
   }
   $('#btnJugar').addEventListener('click', empezar);
   $('#btnOtra').addEventListener('click', empezar);
@@ -1059,7 +1227,7 @@
   function bucle(ahora) {
     const dt = Math.min(.05, (ahora - ultimo) / 1000); ultimo = ahora;
     if (S.modo === 'juego') paso(dt);
-    dibujar(ahora); pintarVisor(dt);
+    dibujar(ahora); pintarVisor(dt); if (S.modo === 'juego') pintarBotones();
     requestAnimationFrame(bucle);
   }
   elegirMundo(); resize();
@@ -1073,14 +1241,24 @@
     elegirPj: id => elegirPj(id),
     ponerRata: (x, y, modo = 'vaga') => { S.ratas.push({ x, y, vx: 0, vy: 0, dir: 1, modo, meta: { x, y }, lleva: 0, paso: 0, t: 0 }); },
     ratas: () => S.ratas.map(r => ({ x: r.x, y: r.y, modo: r.modo, lleva: r.lleva })),
+    cebos: () => S.engranajes.filter(g => g.cebo).length,
     autoMejoras: on => { autoElegir = !!on; },
     meta: () => JSON.parse(JSON.stringify(META)),
-    estado: () => ({ modo: S.modo, pj: S.pj, pilaMax: pilaMax(), mult: multTotal(), racha: S.racha, nivel: S.nivel, m: { ...S.m }, st: { ...S.st }, t: S.t, puntos: S.puntos, pila: S.pila, golpes: S.golpes, entregados: S.entregados, entregas: S.entregas,
+    estado: () => ({ modo: S.modo, mj: S.mj, pj: S.pj, pilaMax: pilaMax(), mult: multTotal(), racha: S.racha, nivel: S.nivel, m: { ...S.m }, st: { ...S.st }, t: S.t, puntos: S.puntos, pila: S.pila, golpes: S.golpes, entregados: S.entregados, entregas: S.entregas,
       motivo: S.motivo, k: { x: S.k.x, y: S.k.y }, taller: { ...L.taller }, radioEntrega: radioEntrega(), duracion: duracion(), engranajes: S.engranajes.map(g => ({ x: g.x, y: g.y, quieto: g.quieto })),
       vapores: S.vapores.length, chispas: S.chispas.length, radio: radioK(), velocidad: velK(), mundo: { W, H, vertical: L.vertical } }),
     avanzar: (seg, pasoDt = 1 / 60) => { for (let t = 0; t < seg && S.modo === 'juego'; t += pasoDt) paso(pasoDt); },
     poner: (x, y) => { S.k.x = x; S.k.y = y; },
-    darPila: n => { S.pila = n; },
+    darPila: n => { if (n && !S.pila) S.tPila = S.t; S.pila = n; },
+    modo: mj => elegirModo(mj),
+    impulso: () => impulso(),
+    cebo: () => cebo(),
+    k: () => ({ imp: S.k.imp, prot: S.k.prot, recarga: S.k.recarga, aturdido: S.k.aturdido, inv: S.k.inv }),
+    valor: (n, seg) => valorEntrega(n, seg, 1),
+    ultimaEntrega: () => S.ultima || null,
+    golpe: () => { S.k.inv = 0; S.k.prot = 0; golpe({ x: S.k.x - 10, y: S.k.y }); },
+    fin: () => ({ ultimaLlamada: S.ultimaLlamada, prorroga: S.prorroga ? { ...S.prorroga } : null, enMano: S.enMano, banner: S.banner?.s || null, compartir: textoCompartir() }),
+    ponerEngranaje: (x, y, esCebo) => ponerEngranaje({ x, y }, null, !!esCebo),
     listo: () => [...Object.values(HOJA), ...Object.values(SPRITE), IMG.gear].every(listo),
     listaVapores: () => S.vapores.map(v => ({ x: v.p.x, y: v.p.y, fase: v.fase }))
   };

@@ -1,14 +1,14 @@
 # Kinzo y los Engranajes
 
-Juego arcade corto (3 minutos) en la plaza de Ferrum. Kinzo apila engranajes de cobre en su sombrero y los lleva al Taller de Pikra antes de que acabe la jornada, esquivando vapor, chispas y ratas de hollín.
+Juego arcade corto (60 segundos en la partida rápida, 3 minutos en la jornada completa) en la plaza de Ferrum. Kinzo apila engranajes de cobre en su sombrero y los lleva al Taller de Pikra antes de que acabe la jornada, esquivando vapor, chispas y ratas de hollín.
 
 Es HTML, CSS y JavaScript sin librerías ni CDN, y no hace peticiones fuera de sus propios archivos. Coste: 0 €.
 
 ## Jugar
 
 - Abre `index.html` desde un servidor local, por ejemplo: `python3 -m http.server` en esta carpeta y luego `http://localhost:8000`.
-- **Teclado:** flechas o WASD para moverte, Espacio para soltar la pila de golpe, P o Esc para pausar.
-- **Móvil:** arrastra un dedo en cualquier sitio (joystick flotante). Para soltar, toca con un segundo dedo o pulsa el botón SOLTAR.
+- **Teclado:** flechas o WASD para moverte, Mayúsculas (o J) para el impulso, C para soltar un cebo de 2 engranajes, Espacio para soltar la pila de golpe, P o Esc para pausar.
+- **Móvil:** arrastra un dedo en cualquier sitio (joystick flotante). Impulso: botón IMPULSO o doble toque. Botones CEBO y SOLTAR; un segundo dedo también suelta la pila.
 
 ## Instalar como app (PWA)
 
@@ -20,13 +20,13 @@ El juego es una PWA: tiene manifiesto, iconos y un service worker (`sw.js`) que 
 
 ## Reglas
 
-- Cada entrega da `10 × n × n` puntos, siendo n los engranajes que llevas: una pila grande vale mucho más.
+- Cada entrega da `10 × n × (1 + 0,5 × (n − 1))` puntos, siendo n los engranajes que llevas, por la rapidez (hasta ×1,5 si la entregas pronto). Hasta la v4 eran `10 × n × n` (ver Versión 5).
 - Cuantos más engranajes lleves, más lento vas y más ancho eres.
 - Se entrega en el banco del Taller de Pikra (abajo a la izquierda, o abajo en vertical). Pikra se gira hacia ti y saluda con cada entrega.
 - El vapor sale de las rejillas tras un silbido y un círculo de aviso. Si te alcanza, pierdes la mitad de la pila (los engranajes caen y puedes recogerlos).
-- Tres golpes sin entregar nada también acaban la partida.
+- Al tercer golpe sin entregar, Kinzo se queda aturdido y se le cae la pila (desde la v5 ya no acaba la partida).
 - Las chispas cruzan en línea recta desde la mitad de la partida. En el último tercio vienen vapor y chispas juntos y con menos aviso.
-- La jornada dura 3 minutos: gana quien más puntos haga. El récord se guarda en este navegador.
+- La partida rápida dura 60 s y la jornada completa 3 minutos: gana quien más puntos haga. El récord se guarda en este navegador.
 
 ## Versión 2: lo que engancha
 
@@ -57,6 +57,21 @@ Los números están en `config.js` (`racha`, `porLosPelos`, `mejoras`, `rango`, 
 - Las hojas de sprites (`assets/kinzo-paseo.png`, `assets/kinzo-giro.png`, `assets/pikra-taller.png`) se hornean fuera del juego con three.js desde los GLB, que siguen sin subirse a este repo. El juego sigue sin librerías ni CDN. Sus medidas están en `config.js` (`hojas`).
 - El taller en la plaza, las mejoras nuevas y que Pikra salude son propuestas nuevas, no canon.
 
+## Versión 5: pack P0 de jugabilidad
+
+Todo lo de esta versión es **propuesta, no canon**.
+
+- **Partida rápida de 60 s (modo principal, el que se comparte).** La de 3 minutos queda como «Jornada completa». Se elige en la portada y se recuerda. Cada modo tiene su récord, sus retos y su rango. La jornada conserva el récord y los retos guardados antes (claves `kinzo-record` y `kinzo-meta`). La rápida usa `kinzo-record-rapido` y `kinzo-meta-rapido`. En la rápida, los peligros llegan antes: vapor como muy tarde a los 10 s, ratas a los 14 s y chispas a los 30 s. Las mejoras salen con menos puntos (`modos` en `config.js`). Por qué: 60 s cabe en cualquier rato y es lo que se comparte; en 3 minutos los peligros llegaban demasiado tarde para una partida corta.
+- **Impulso:** Mayúsculas o J; en el móvil, botón IMPULSO o doble toque. Dura 0,2 s a 640 unidades/s y conserva al menos el 70 % yendo cargado. Protege 0,3 s del vapor, las chispas y las ratas, y cada peligro librado cuenta como «¡Esquiva!» (reto nuevo: «Libra N peligros con el impulso»). Recarga en 2,4 s: un arco a los pies de Kinzo y el aro del botón se llenan, y se ponen verdín cuando está listo.
+- **Última llamada:** a falta de 10 s, Pikra lo anuncia (aviso, bocadillo y sonido). Si llevas pila, una flecha y una guía de puntos señalan el taller. Si se acaba el tiempo con engranajes en la mano, hay una **prórroga de 4 s sin peligros**: el vapor y las chispas desaparecen y las ratas huyen. Lo que entregues cuenta entero. Si no llegas, cada engranaje en la mano vale 5 puntos (× rango), así que no se pierde sin más, pero vale bastante menos que entregarlo.
+- **Cebo:** C, o botón CEBO. Suelta solo 2 engranajes, lanzados hacia atrás. Las ratas que estén a menos de 420 de un cebo van a por él antes que a por ti, y huyen con lo que cogen (si las alcanzas, lo sueltan, como antes). Espacio y SOLTAR siguen tirando toda la pila.
+- **Pantalla final compartible:** personaje, modo, puntos, récord y pila máxima. El botón COMPARTIR usa Web Share (texto y dirección del juego); si no existe, copia el texto al portapapeles, y si eso tampoco se puede, lo deja a la vista para copiarlo a mano. Sin enlaces a tienda ni precios.
+
+Equilibrio elegido (números en `config.js`, sin comprobar en partidas reales):
+
+- **Castigo suavizado** (`golpes`): el tercer golpe seguido ya no acaba la partida. Kinzo se queda aturdido 1 s, se le cae toda la pila al suelo (se puede recoger), recupera las tuercas y queda protegido 2,2 s más. Por qué: acabar de golpe una partida de 60 s se siente injusto y corta el «una más». Perder la pila y un segundo ya es castigo claro. Con `terminaPartida: true` vuelve lo de antes.
+- **Puntuación** (`puntos`): `10 × n × (1 + 0,5 (n − 1)) × rapidez`, donde rapidez va de ×1,5 (entrega inmediata) a ×1 (a los 10 s de coger el primer engranaje de la pila). Antes, una pila de 12 valía 16 veces una de 3 y no compensaba nunca entregar pronto. Ahora vale unas 6,5 veces, y tres pilas de 4 entregadas rápido (3 × 150 × ~1,3 ≈ 585) compiten con una de 12 lenta (780) que además arriesga más. Los umbrales de las mejoras y los retos de puntos se bajaron en consecuencia.
+
 ## Ajustar números
 
 Todos los números del juego están en `config.js`: velocidad, freno por engranaje, radio de entrega del taller, frecuencia y aviso del vapor y las chispas, puntos, etc. Basta con editarlo y recargar la página.
@@ -69,6 +84,7 @@ Añadir `?seed=123` a la URL fija el azar, útil para repetir una partida.
 
 - en escritorio: portada con Kinzo en 3D, teclado, recoger, frenar, entregar en el taller, multiplicador, soltar, vapor, golpe, chispas y fin con récord;
 - en móvil emulado (Android): mundo vertical, joystick táctil, botón SOLTAR, que no haya desbordamiento y la pausa automática al salir de la app;
+- v5: modo rápido de 60 s y récord y retos separados por modo, puntuación nueva, impulso (teclado, botón y doble toque) con recarga y esquiva del vapor, cebo con ratas, castigo suavizado, última llamada y prórroga (entregando y sin entregar), y Compartir (Web Share simulado y portapapeles);
 - PWA: manifiesto e iconos válidos, service worker activo, y que el juego se abra y se juegue sin conexión;
 - en todos: que no haya errores de consola ni peticiones externas.
 
@@ -93,3 +109,6 @@ Las capturas están en `capturas/`.
 - Cómo se siente en un Galaxy real (tacto, rendimiento, muescas de pantalla).
 - El sonido: se genera con Web Audio, pero en pruebas sin pantalla no se puede oír.
 - La dificultad y la diversión: los números de `config.js` son un primer ajuste y hay que jugarlo.
+- v5: el doble toque y los botones IMPULSO y CEBO en un Samsung real (en pruebas solo con toques simulados), y si los botones tapan algo en pantallas con muesca.
+- v5: el equilibrio del modo rápido (cuándo llegan los peligros, umbrales de mejoras, retos) y de la nueva puntuación, sin partidas de personas reales.
+- v5: Compartir con Web Share real en Android (en pruebas se simula; el portapapeles sí se probó en Chromium).
