@@ -159,6 +159,36 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
   ok('sin errores de consola (móvil)', errs.length === 0, errs);
   await ctx.close();
 }
+// 4) Personajes y ratas de hollín.
+{
+  const { ctx, p, errs } = await abrir({ viewport: { width: 1280, height: 720 } });
+  ok('título: 3 personajes, Tic bloqueado', (await p.$$('.pj')).length === 3 && await p.isDisabled('.pj[data-pj="tic"]'));
+  await p.click('.pj[data-pj="pikra"]');
+  ok('elegir Pikra lo marca y lo recuerda', await p.getAttribute('.pj[data-pj="pikra"]', 'aria-pressed') === 'true' && await p.evaluate(() => localStorage.getItem('kinzo-pj')) === 'pikra');
+  await p.screenshot({ path: path.join(SHOT, '7-personajes.png') });
+  await p.click('#btnJugar');
+  await p.evaluate(() => window.__kinzo.autoMejoras(true));
+  let s = await est(p);
+  ok('Pikra: empieza con Imán nivel 1 y carga 2 menos', s.pj === 'pikra' && s.m.iman === 1 && s.pilaMax === 12, { pj: s.pj, iman: s.m.iman, pilaMax: s.pilaMax });
+  // Una rata roba si vas cargado y suelta el botín si la alcanzas.
+  const robo = await p.evaluate(() => {
+    const K = window.__kinzo; K.poner(700, 400); K.darPila(5); K.ponerRata(760, 394);
+    for (let i = 0; i < 120; i++) { K.avanzar(1 / 60); if (K.ratas()[0]?.lleva) break; }
+    return { pila: K.estado().pila, rata: K.ratas()[0] };
+  });
+  ok('la rata te persigue y roba 2 engranajes', robo.pila === 3 && robo.rata?.lleva === 2 && robo.rata.modo === 'huye', robo);
+  const resc = await p.evaluate(() => {
+    const K = window.__kinzo; K.darPila(0);
+    for (let i = 0; i < 60; i++) { K.avanzar(1 / 60); const r = K.ratas()[0]; if (!r || !r.lleva) break; K.poner(r.x, r.y + 6); }
+    return { st: K.estado().st.rescatados, suelo: K.estado().engranajes.length };
+  });
+  ok('alcanzar a la rata recupera el botín', resc.st === 2, resc);
+  await p.evaluate(() => { const K = window.__kinzo; K.poner(640, 420); K.darPila(4); K.ponerRata(820, 330); K.ponerRata(470, 560); K.avanzar(.4); });
+  await p.waitForTimeout(150);
+  await p.screenshot({ path: path.join(SHOT, '8-ratas-pikra.png') });
+  ok('sin errores de consola (personajes)', errs.length === 0, errs);
+  await ctx.close();
+}
 // PWA: manifiesto válido, iconos, service worker y juego sin conexión.
 {
   const ctx = await b.newContext(); const p = await ctx.newPage(); const errs = [];

@@ -62,5 +62,25 @@ window.KINZO_CONFIG = {
   rango: { bonoPorNivel: 0.1, maximo: 10 },       // cada reto cumplido sube el rango: +10 % de puntos para siempre (hasta ×2)
   fin: { espera: 0.7 },                           // segundos antes de la pantalla de fin (para ver lo que pasó)
 
+  // --- v3: enemigos y personajes ---
+  ratas: {
+    empiezan: 40,              // segundo en que aparece la primera
+    maximas: [1, 2, 3],        // a la vez, por tercio
+    cada: 8,                   // segundos entre apariciones
+    velocidad: 110,            // paseando
+    velocidadPersigue: 170,    // cuando vas cargado (más rápida que Kinzo con 5+ engranajes)
+    velocidadHuye: 165,        // con el botín: Kinzo sin carga la alcanza, cargado no
+    persigueDesde: 3,          // engranajes en la pila para que te persigan
+    vision: 380,
+    roba: 2,
+    radio: 15,
+    distanciaForja: 120        // no se acercan a la forja
+  },
+  personajes: {
+    kinzo: { nombre: 'Kinzo', desc: 'Equilibrado' },
+    pikra: { nombre: 'Pikra', desc: 'Empieza con el Imán de cobre, pero carga 2 engranajes menos', mejoras: { iman: 1 }, pilaMenos: 2 },
+    tic:   { nombre: 'Tic', desc: 'Próximamente', bloqueado: true }
+  },
+
   sonido: { volumen: 0.5 }
 };

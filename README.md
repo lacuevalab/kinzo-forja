@@ -39,6 +39,12 @@ Inspirado en tres minijuegos muy adictivos (solo la idea, nada copiado):
 
 Los números están en `config.js` (`racha`, `porLosPelos`, `mejoras`, `rango`, `fin`). Las mejoras, los retos y el rango son propuestas nuevas, no canon.
 
+## Versión 3: enemigos y personajes
+
+- **Ratas de hollín** (desde el segundo 40; 1, 2 y 3 a la vez según el tercio): pasean por la plaza y, si llevas 3 o más engranajes, te persiguen con los ojos encendidos. Si te tocan, roban 2 y huyen hacia el borde. Sin carga eres más rápido que ellas: alcánzalas y sueltan el botín. Nuevo reto: «Recupera N engranajes de las ratas».
+- **Elige personaje** en el título: **Kinzo** (equilibrado) y **Pikra** (empieza con el Imán de cobre, pero carga 2 engranajes menos), dibujado en 2D a partir de su ficha. **Tic** aparece como «próximamente» hasta tener su modelo.
+- Las ratas y las ventajas de cada personaje son propuestas nuevas, no canon.
+
 ## Ajustar números
 
 Todos los números del juego están en `config.js`: velocidad, freno por engranaje, enfriamiento de la forja por tercio, frecuencia y aviso del vapor y las chispas, puntos, etc. Basta con editarlo y recargar la página.

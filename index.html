@@ -58,6 +58,14 @@
   .carta em { font-style: normal; color: var(--verdin); letter-spacing: .2em }
   .carta kbd { opacity: .7 }
   body.tactil .carta kbd { display: none }
+  .personajes { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap }
+  .pj { display: grid; justify-items: center; gap: 2px; width: 118px; padding: 6px 6px 10px; min-height: 0; font-size: .9rem; letter-spacing: 0;
+    background: #24150acc; color: var(--crema); border: 2px solid #5a3e28; box-shadow: none; border-radius: 14px }
+  .pj canvas { width: 72px; height: 78px }
+  .pj strong { color: #ffd08a; font-size: 1rem }
+  .pj span { font-size: .72rem; font-weight: 600; color: #c9b08e; line-height: 1.2 }
+  .pj.activo { border-color: var(--verdin); box-shadow: 0 0 0 2px #3fb5a355, 0 0 18px #3fb5a344 }
+  .pj.bloqueado { opacity: .55; cursor: default }
   #fin .pista { color: #b89a78; font-size: .85rem; margin: 0 }
   body.tactil #fin .pista { display: none }
 </style>
@@ -80,6 +88,7 @@
       <span><kbd>Espacio</kbd> soltar</span>
       <span>Móvil: arrastra el dedo</span>
     </div>
+    <div id="personajes" class="personajes" role="group" aria-label="Elige personaje"></div>
     <button id="btnJugar" type="button">JUGAR</button>
     <p class="record" id="recordTitulo"></p>
     <p class="rango" id="rangoTitulo"></p>
