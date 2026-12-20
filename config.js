@@ -2,7 +2,27 @@
 // Tiempos en segundos, distancias en unidades de la plaza (la plaza mide ~1200×720 en horizontal
 // o ~720×1120 en vertical), velocidades en unidades por segundo.
 window.KINZO_CONFIG = {
-  partida: { duracion: 180, turnoPorNivel: 15 }, // mejora «Turno largo»: segundos extra por nivel
+  // --- v5: dos modos. «Rápida» (60 s) es el principal, el que se comparte; «Jornada completa» es la de 3 minutos.
+  // Cada modo tiene su récord, sus retos y su rango. Los tiempos absolutos (cuándo empieza cada peligro) van por modo.
+  modoInicial: 'rapido',
+  modos: {
+    rapido: {
+      nombre: 'Rápida', etiqueta: '60 s', duracion: 60,
+      turnoPorNivel: 5,               // mejora «Turno largo»: segundos extra por nivel
+      vaporComoTarde: 10,             // primer escape de vapor como muy tarde
+      chispasEmpiezan: 30,
+      ratasEmpiezan: 14, ratasCada: 6,
+      umbrales: [70, 220, 450, 800, 1250, 1800, 2500, 3300, 4200] // puntos que dan a elegir una mejora
+    },
+    jornada: {
+      nombre: 'Jornada completa', etiqueta: '3 min', duracion: 180,
+      turnoPorNivel: 15,
+      vaporComoTarde: 35,
+      chispasEmpiezan: 90,
+      ratasEmpiezan: 40, ratasCada: 8,
+      umbrales: [100, 300, 650, 1150, 1800, 2600, 3600, 4800, 6200]
+    }
+  },
 
   kinzo: {
     velocidad: 270,          // sin carga
@@ -27,13 +47,40 @@ window.KINZO_CONFIG = {
     mesaPorNivel: 22                 // mejora «Mesa ancha»: radio extra por nivel
   },
 
-  puntos: { porEngranaje: 10 },      // entrega = porEngranaje × n × n (el multiplicador es el tamaño de la pila)
+  // v5: entrega = porEngranaje × n × (1 + bonoPila × (n − 1)) × rapidez × racha × rango.
+  // Antes era 10 × n × n: una pila de 12 valía 16 veces una de 3. Ahora vale unas 6 veces, y una pila entregada
+  // pronto (poco tiempo desde que cogiste su primer engranaje) cobra hasta ×1,5.
+  puntos: {
+    porEngranaje: 10,
+    bonoPila: 0.5,                   // cuánto premia cada engranaje extra de la pila
+    bonoRapida: 0.5,                 // rapidez máxima: ×1,5 si entregas al instante…
+    ventanaRapida: 10                // …y baja hasta ×1 a los 10 s de llevar la pila
+  },
 
-  golpes: { maximosSinEntregar: 3 },
+  // v5: el tercer golpe seguido sin entregar ya no acaba la partida: Kinzo se queda aturdido un momento,
+  // se le cae toda la pila (se puede recoger), recupera las tuercas y queda protegido un rato.
+  golpes: { maximosSinEntregar: 3, terminaPartida: false, aturdido: 1.0, invulnerableTrasAturdir: 2.2 },
+
+  // v5: impulso corto (Mayúsculas o J; en el móvil, botón IMPULSO o doble toque). Protege mientras dura.
+  impulso: {
+    velocidad: 640,                  // velocidad del impulso sin carga
+    velocidadMinimaCargado: 0.7,     // con la pila llena conserva el 70 %: sirve también cargado
+    duracion: 0.2,
+    invulnerable: 0.3,               // protección (desde que empieza)
+    recarga: 2.4,
+    dobleToque: 0.3,                 // segundos entre los dos toques
+    dobleToqueDistancia: 45          // píxeles de pantalla entre los dos toques
+  },
+
+  // v5: cebo (C; en el móvil, botón CEBO): suelta solo 2 engranajes; las ratas cercanas van a por ellos.
+  cebo: { engranajes: 2, lanzamiento: 300, alcance: 420, velocidadRata: 185 }, // lanzamiento: lo lejos que caen (velocidad inicial)
+
+  // v5: última llamada. En los últimos segundos Pikra avisa y una flecha señala el taller. Si se acaba el tiempo
+  // con engranajes en la mano, hay una prórroga sin peligros para entregarlos; lo que no llegue cuenta poco.
+  ultimaLlamada: { aviso: 10, prorroga: 4, pilaEnManoPorEngranaje: 5 },
 
   vapor: {
     primeroTrasEntregados: 3,        // engranajes entregados antes del primer escape…
-    primeroComoTarde: 35,            // …o a este segundo, lo que llegue antes
     cada: [4.6, 3.6, 2.5],           // por tercio
     aviso: [1.7, 1.3, 0.85],
     duracion: 1.15,
@@ -41,7 +88,7 @@ window.KINZO_CONFIG = {
   },
 
   chispas: {
-    empiezan: 90,                    // a mitad de partida
+    // cuándo empiezan: en cada modo (chispasEmpiezan)
     cada: [99, 3.4, 2.3],
     aviso: [1.1, 1.1, 0.6],
     velocidad: 540,
@@ -52,17 +99,26 @@ window.KINZO_CONFIG = {
   racha: { pasos: [1, 1.25, 1.5, 2, 2.5, 3] },   // multiplicador por entregas seguidas sin recibir golpe
   porLosPelos: { margen: 38, puntos: 25 },        // esquivar un chorro de vapor rozándolo da puntos extra
   mejoras: {
-    umbrales: [120, 400, 900, 1700, 2900, 4500, 6500, 9000, 12000], // puntos de la partida que dan a elegir una mejora
+    // (los umbrales de puntos que dan a elegir una mejora están en cada modo)
     invulnerableAlVolver: 1.0
+  },
+  // Retos por modo: niveles de cada tipo (un tipo que falta en un modo no sale en ese modo).
+  retos: {
+    rapido: {
+      pila: [3, 4, 5, 6, 7, 8, 10], pelos: [1, 2, 3, 4, 5], racha: [2, 3, 4, 5, 6],
+      puntos: [150, 300, 500, 800, 1200, 1700, 2400], mejoras: [1, 2, 3, 4], ratas: [1, 2, 3, 4, 6], esquivas: [1, 2, 3, 5, 7]
+    },
+    jornada: {
+      pila: [4, 5, 6, 7, 8, 9, 10, 12], pelos: [2, 3, 4, 5, 6, 8, 10], racha: [3, 4, 5, 6, 8, 10], aguanta: [60, 90, 120, 150, 180],
+      puntos: [250, 600, 1100, 1800, 2800, 4000, 5500], mejoras: [2, 3, 4, 5, 6, 7], ratas: [2, 4, 6, 8, 10], esquivas: [2, 4, 6, 9, 12]
+    }
   },
   rango: { bonoPorNivel: 0.1, maximo: 10 },       // cada reto cumplido sube el rango: +10 % de puntos para siempre (hasta ×2)
   fin: { espera: 0.7 },                           // segundos antes de la pantalla de fin (para ver lo que pasó)
 
   // --- v3: enemigos y personajes ---
   ratas: {
-    empiezan: 40,              // segundo en que aparece la primera
-    maximas: [1, 2, 3],        // a la vez, por tercio
-    cada: 8,                   // segundos entre apariciones
+    maximas: [1, 2, 3],        // a la vez, por tercio (cuándo empiezan y cada cuánto, en cada modo)
     velocidad: 110,            // paseando
     velocidadPersigue: 170,    // cuando vas cargado (más rápida que Kinzo con 5+ engranajes)
     velocidadHuye: 165,        // con el botín: Kinzo sin carga la alcanza, cargado no

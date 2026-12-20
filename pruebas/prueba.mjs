@@ -47,6 +47,8 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
   await p.screenshot({ path: path.join(SHOT, '1-titulo-escritorio.png') });
   ok('título visible con Kinzo en 3D y botón JUGAR', await p.isVisible('#titulo') && await p.isVisible('#visor') && await p.isVisible('#btnJugar'));
   ok('el visor de la portada dibuja a Kinzo', await p.evaluate(() => { const v = document.getElementById('visor'); const d = v.getContext('2d').getImageData(0, 0, v.width, v.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return true; return false; }));
+  ok('modo rápido (60 s) elegido por defecto', await p.getAttribute('.modo[data-modo="rapido"]', 'aria-pressed') === 'true');
+  await p.click('.modo[data-modo="jornada"]');
   await p.click('#btnJugar');
   let s = await est(p);
   ok('partida empieza: Kinzo en el centro, 1 engranaje a la vista, jornada de 3 minutos', s.modo === 'juego' && s.engranajes.length === 1 && s.duracion === 180 && !s.mundo.vertical, s.engranajes.length);
@@ -59,14 +61,16 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
   ok('aparece el segundo engranaje, más lejos', s.engranajes.length === 1 && Math.hypot(s.engranajes[0].x - s.k.x, s.engranajes[0].y - s.k.y) > 250, s.engranajes);
   await ir(p, st => st.taller, st => st.entregas >= 1);
   s = await est(p);
-  ok('entrega en el Taller de Pikra: puntos y entrega', s.entregas === 1 && s.puntos === 10 && s.pila === 0, { puntos: s.puntos });
+  ok('entrega en el Taller de Pikra: puntos (10 × rapidez) y entrega', s.entregas === 1 && s.puntos >= 10 && s.puntos <= 15 && s.pila === 0, { puntos: s.puntos });
   // Pila de 4: multiplicador por tamaño (10 × 4 × 4).
   // Se aleja del taller ANTES de cargar la pila (si no, la entrega antes de medir).
   const prev = await p.evaluate(() => { const K = window.__kinzo; K.poner(400, 400); K.darPila(4); return K.estado(); });
   await ir(p, st => st.taller, st => st.entregas >= 2);
   s = await est(p);
   const n = s.entregados - prev.entregados;
-  ok('pila de ≥4 → puntos = 10 × n × n × racha (multiplicador)', n >= 4 && prev.mult > 1 && s.puntos - prev.puntos === Math.round(10 * n * n * prev.mult), { n, mult: prev.mult, ganados: s.puntos - prev.puntos });
+  const ue = await p.evaluate(() => window.__kinzo.ultimaEntrega());
+  const rap = Math.round((1 + .5 * Math.min(1, Math.max(0, 1 - ue.seg / 10))) * 10) / 10;
+  ok('pila de ≥4 → puntos = 10 × n × (1 + 0,5 (n−1)) × rapidez × racha', n >= 4 && prev.mult > 1 && s.puntos - prev.puntos === Math.round(10 * n * (1 + .5 * (n - 1)) * rap * prev.mult), { n, mult: prev.mult, rapidez: rap, ganados: s.puntos - prev.puntos });
   // Mejora 1 de 3 al pasar el primer umbral de puntos (Vampire Survivors).
   await p.waitForSelector('#mejora:not([hidden])', { timeout: 2000 }).catch(() => {});
   ok('al pasar el umbral se pausa y ofrece 3 mejoras', s.modo === 'mejora' && await p.isVisible('#mejora') && (await p.$$('.carta')).length === 3, { modo: s.modo });
@@ -94,6 +98,7 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
 {
   const { ctx, p, errs } = await abrir({ viewport: { width: 1280, height: 720 } });
   await p.evaluate(() => localStorage.setItem('kinzo-record', '999999'));
+  await p.click('.modo[data-modo="jornada"]');
   await p.click('#btnJugar');
   await p.evaluate(() => window.__kinzo.autoMejoras(true));
   ok('récord a la vista en la partida', (await est(p)).modo === 'juego');
@@ -211,6 +216,132 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
   ok('móvil bajo (360×600): las 3 cartas de mejora caben sin scroll', cabe && (await p.$$('.carta')).length === 3);
   await p.screenshot({ path: path.join(SHOT, '9-mejora-movil-bajo.png') });
   ok('sin errores de consola (móvil bajo)', errs.length === 0, errs);
+  await ctx.close();
+}
+// 6) v5, pack P0: modo rápido, impulso, cebo, castigo suavizado, puntuación y última llamada.
+{
+  const { ctx, p, errs } = await abrir({ viewport: { width: 1280, height: 720 } });
+  await p.evaluate(() => { localStorage.setItem('kinzo-record', '777'); }); // récord viejo = jornada de 3 min
+  await p.reload(); await p.waitForFunction(() => window.__kinzo && window.__kinzo.listo());
+  ok('rápida: récord y retos propios (el récord de la jornada no se mezcla)', !/777/.test(await p.textContent('#recordTitulo')) && (await p.$$('#retosTitulo li')).length === 3);
+  await p.click('.modo[data-modo="jornada"]');
+  ok('jornada: conserva su récord de antes', /777/.test(await p.textContent('#recordTitulo')));
+  const retosJ = await p.evaluate(() => window.__kinzo.meta());
+  await p.click('.modo[data-modo="rapido"]');
+  const retosR = await p.evaluate(() => window.__kinzo.meta());
+  ok('cada modo guarda sus retos aparte', retosJ.mj === 'jornada' && retosR.mj === 'rapido' && await p.evaluate(() => !!localStorage.getItem('kinzo-meta-rapido') && !!localStorage.getItem('kinzo-meta')));
+  await p.click('#btnJugar');
+  await p.evaluate(() => window.__kinzo.autoMejoras(true));
+  let s = await est(p);
+  ok('modo rápido: dura 60 s', s.mj === 'rapido' && s.duracion === 60, { mj: s.mj, d: s.duracion });
+  // Puntuación: crece con la pila pero no al cuadrado; entregar pronto suma.
+  const v = await p.evaluate(() => { const K = window.__kinzo; return { p3r: K.valor(3, 0), p3l: K.valor(3, 20), p12: K.valor(12, 20), p1: K.valor(1, 20) }; });
+  ok('puntuación: pila de 3 rápida = 90, lenta = 60; pila de 12 lenta = 780 (antes 1440)', v.p3r === 90 && v.p3l === 60 && v.p12 === 780 && v.p1 === 10, v);
+  // Impulso con teclado (Mayúsculas): avanza rápido, protege y recarga.
+  await p.evaluate(() => { const K = window.__kinzo; K.poner(400, 420); K.darPila(8); });
+  const x0 = (await est(p)).k.x;
+  await p.evaluate(() => { const K = window.__kinzo; K.avanzar(1 / 60); });
+  await p.keyboard.press('Shift');
+  const k1 = await p.evaluate(() => window.__kinzo.k());
+  await p.evaluate(() => window.__kinzo.avanzar(.25));
+  const x1 = (await est(p)).k.x;
+  ok('impulso (Mayús): protege, recarga y avanza también cargado (8 engranajes)', k1.imp > 0 && k1.prot > 0 && k1.recarga > 2 && x1 - x0 > 90, { k1, avance: Math.round(x1 - x0) });
+  const otra = await p.evaluate(() => window.__kinzo.impulso());
+  ok('impulso: no se repite hasta que acaba la recarga', otra === false);
+  await p.evaluate(() => window.__kinzo.avanzar(2.4));
+  ok('impulso: tras la recarga vuelve a estar listo', (await p.evaluate(() => window.__kinzo.k())).recarga === 0);
+  // Impulso frente al vapor: el chorro no golpea y cuenta como esquiva.
+  const esq = await p.evaluate(() => {
+    const K = window.__kinzo; K.poner(640, 400); K.darPila(4);
+    for (let i = 0; i < 60 * 30; i++) {
+      K.avanzar(1 / 60); const vs = K.listaVapores().filter(v => v.fase === 'chorro');
+      if (vs.length) { const g0 = K.estado().golpes; K.poner(vs[0].x, vs[0].y + 10); K.impulso(); K.avanzar(1 / 60); return { golpes: K.estado().golpes - g0, esquivas: K.estado().st.esquivas, pila: K.estado().pila }; }
+      if (K.estado().modo !== 'juego') break;
+      K.poner(640, 400);
+    }
+    return null;
+  });
+  ok('impulso frente al vapor: sin golpe y cuenta como esquiva', esq && esq.golpes === 0 && esq.esquivas >= 1 && esq.pila === 4, esq);
+  // Cebo: suelta solo 2 y la rata va a por ellos en vez de a por Kinzo.
+  const cb = await p.evaluate(() => {
+    const K = window.__kinzo; K.poner(760, 420); K.darPila(5); K.ponerRata(480, 430);
+    K.cebo(); const tras = { pila: K.estado().pila, cebos: K.cebos() };
+    for (let i = 0; i < 150; i++) { K.avanzar(1 / 60); K.poner(760, 420); if (K.ratas().some(r => r.lleva)) break; }
+    return { ...tras, pilaDespues: K.estado().pila, ratas: K.ratas() };
+  });
+  ok('cebo: suelta solo 2 engranajes', cb.pila === 3 && cb.cebos === 2, cb);
+  ok('cebo: la rata se lleva el cebo y no roba a Kinzo', cb.ratas.some(r => r.lleva >= 1 && r.modo === 'huye') && cb.pilaDespues >= 3, cb);
+  // Castigo suavizado: el tercer golpe aturde, tira la pila, devuelve las tuercas y no acaba la partida.
+  const at = await p.evaluate(() => {
+    const K = window.__kinzo; K.poner(640, 300); K.darPila(6); K.golpe(); K.golpe(); K.golpe();
+    const e = K.estado(), k = K.k(); const x = e.k.x; K.avanzar(.5); const sigue = K.estado();
+    return { modo: e.modo, golpes: e.golpes, pila: e.pila, aturdido: k.aturdido, inv: k.inv, quieto: Math.abs(sigue.k.x - x) < 1, aturdidos: e.st.aturdidos };
+  });
+  ok('tercer golpe: no acaba la partida; aturdido, sin pila y con las tuercas de nuevo', at.modo === 'juego' && at.golpes === 0 && at.pila === 0 && at.aturdido > 0 && at.inv > at.aturdido && at.aturdidos === 1, at);
+  await p.evaluate(() => window.__kinzo.avanzar(.7));
+  ok('tras el aturdimiento sigue protegido un rato', (await p.evaluate(() => window.__kinzo.k())).aturdido === 0 && (await p.evaluate(() => window.__kinzo.k())).inv > 0);
+  // Última llamada: aviso a 10 s y prórroga para entregar la pila.
+  const ul = await p.evaluate(() => { const K = window.__kinzo; K.poner(900, 300); while (K.estado().t < 50.5 && K.estado().modo === 'juego') K.avanzar(.1); return { ...K.fin(), t: K.estado().t }; });
+  ok('última llamada a falta de 10 s (aviso de Pikra)', ul.ultimaLlamada && ul.t >= 50, ul);
+  await p.evaluate(() => { const K = window.__kinzo; K.darPila(2); K.poner(700, 250); K.avanzar(.4); });
+  await p.waitForTimeout(150);
+  await p.screenshot({ path: path.join(SHOT, '11-ultima-llamada.png') });
+  const pr = await p.evaluate(() => { const K = window.__kinzo; while (K.estado().t < K.estado().duracion - .05 && K.estado().modo === 'juego') { K.poner(1000, 250); K.avanzar(1 / 30); } K.darPila(4); K.avanzar(.1); return { modo: K.estado().modo, ...K.fin(), pila: K.estado().pila }; });
+  ok('se acaba el tiempo con pila: prórroga, sigue la partida', pr.modo === 'juego' && pr.prorroga && pr.pila >= 4, pr);
+  const ent = await p.evaluate(() => { const K = window.__kinzo; const e0 = K.estado().entregas, f = K.estado().taller; K.poner(f.x, f.y - 30); K.avanzar(.1); const e = K.estado(); return { modo: e.modo, entregas: e.entregas - e0, motivo: e.motivo }; });
+  ok('entregar en la prórroga cuenta y termina la partida', ent.modo === 'fin' && ent.entregas === 1 && ent.motivo === 'tiempo', ent);
+  await p.waitForSelector('#fin:not([hidden])');
+  ok('fin: puntos, récord, personaje y pila máxima', /Kinzo/.test(await p.textContent('#modoFin')) && /pila máxima/.test(await p.textContent('#datosFin')) && (await p.textContent('#recordFin')).length > 0);
+  // Prórroga que se agota: la pila en mano cuenta un poco.
+  await p.keyboard.press('Enter');
+  const ag = await p.evaluate(() => { const K = window.__kinzo; K.autoMejoras(true); K.poner(1000, 250); while (K.estado().t < 59.9 && K.estado().modo === 'juego') { K.avanzar(.1); K.poner(1000, 250); } K.darPila(4); K.avanzar(5); return { modo: K.estado().modo, ...K.fin() }; });
+  ok('prórroga agotada: la pila en mano no se pierde sin más (4 × 5 × rango)', ag.modo === 'fin' && ag.enMano >= 20 && ag.enMano <= 40, ag);
+  ok('sin errores de consola (pack P0)', errs.length === 0, errs);
+  await ctx.close();
+}
+// 7) Compartir: Web Share si existe; si no, copiar al portapapeles. Sin tienda ni precios.
+{
+  const { ctx, p, errs } = await abrir({ viewport: { width: 1280, height: 720 } });
+  await p.evaluate(() => { window.__compartido = null; Object.defineProperty(navigator, 'share', { configurable: true, value: async d => { window.__compartido = d; } }); });
+  await p.click('#btnJugar');
+  await p.evaluate(() => { const K = window.__kinzo; K.autoMejoras(true); K.darPila(3); const f = K.estado().taller; K.poner(f.x, f.y - 30); K.avanzar(.1); K.poner(900, 300); K.avanzar(70); });
+  await p.waitForSelector('#fin:not([hidden])');
+  await p.click('#btnCompartir');
+  const d = await p.evaluate(() => window.__compartido);
+  ok('compartir (Web Share): puntos, personaje, récord y pila máxima, sin tienda ni precios', d && /\d+ puntos con Kinzo/.test(d.text) && /pila máxima 3/.test(d.text) && /récord/i.test(d.text) && !/€|tienda|cults|precio/i.test(d.text + (d.url || '')), d);
+  ok('compartir: avisa en pantalla', /Compartido/.test(await p.textContent('#compartidoFin')));
+  await p.screenshot({ path: path.join(SHOT, '13-fin-compartir.png') });
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await p.evaluate(() => { Object.defineProperty(navigator, 'share', { configurable: true, value: undefined }); });
+  await p.click('#btnCompartir');
+  await p.waitForFunction(() => /Copiado|puntos/.test(document.getElementById('compartidoFin').textContent));
+  const copiado = await p.evaluate(() => navigator.clipboard.readText().catch(() => ''));
+  ok('compartir sin Web Share: copia el texto', /Copiado/.test(await p.textContent('#compartidoFin')) && /puntos con Kinzo/.test(copiado), copiado);
+  ok('sin errores de consola (compartir)', errs.length === 0, errs);
+  await ctx.close();
+}
+// 8) Móvil: botones IMPULSO y CEBO y doble toque.
+{
+  const { ctx, p, errs } = await abrir(devices['Galaxy S9+']);
+  await p.tap('#btnJugar');
+  await p.evaluate(() => { const K = window.__kinzo; K.autoMejoras(true); K.darPila(4); });
+  ok('móvil: botones IMPULSO y CEBO visibles', await p.isVisible('#impulso') && await p.isVisible('#cebo') && await p.isVisible('#soltar'));
+  await p.tap('#cebo');
+  ok('móvil: CEBO suelta 2', (await est(p)).pila === 2 && await p.evaluate(() => window.__kinzo.cebos()) === 2);
+  await p.tap('#impulso');
+  await p.waitForTimeout(60);
+  const bi = await p.evaluate(() => ({ k: window.__kinzo.k(), n: window.__kinzo.estado().st.impulsos, carga: getComputedStyle(document.getElementById('impulso')).getPropertyValue('--carga') }));
+  ok('móvil: IMPULSO lanza el impulso y su botón muestra la recarga', bi.n === 1 && Number(bi.carga) < 1, bi);
+  await p.evaluate(() => window.__kinzo.avanzar(2.5));
+  const cdp = await ctx.newCDPSession(p);
+  const tp = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+  await tp('touchStart', 150, 400); await tp('touchEnd'); await p.waitForTimeout(90);
+  await tp('touchStart', 152, 402); await tp('touchEnd');
+  ok('móvil: doble toque = impulso', (await p.evaluate(() => window.__kinzo.k())).recarga > 0);
+  await p.evaluate(() => { const K = window.__kinzo; K.darPila(5); K.ponerRata(200, 700); K.avanzar(.08); });
+  await p.waitForTimeout(150);
+  await p.screenshot({ path: path.join(SHOT, '12-impulso-movil.png') });
+  ok('sin errores de consola (móvil v5)', errs.length === 0, errs);
   await ctx.close();
 }
 // PWA: manifiesto válido, iconos, service worker y juego sin conexión.
