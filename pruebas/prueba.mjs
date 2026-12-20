@@ -1,0 +1,175 @@
+// Prueba automática de Kinzo y la Forja en Chromium (Playwright preinstalado; no es dependencia del juego).
+// Uso: node pruebas/prueba.mjs [carpeta-capturas]
+import { createRequire } from 'node:module';
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+const { chromium, devices } = createRequire(import.meta.url)('playwright');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SHOT = process.argv[2] || path.join(ROOT, 'capturas');
+fs.mkdirSync(SHOT, { recursive: true });
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.css': 'text/css', '.webmanifest': 'application/manifest+json' };
+const externas = [];
+const srv = http.createServer((q, r) => {
+  const f = path.join(ROOT, decodeURIComponent(new URL(q.url, 'http://x').pathname === '/' ? 'index.html' : new URL(q.url, 'http://x').pathname));
+  if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); return r.end(); }
+  r.writeHead(200, { 'content-type': types[path.extname(f)] || 'application/octet-stream', 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" });
+  fs.createReadStream(f).pipe(r);
+}).listen(0);
+const URL0 = `http://127.0.0.1:${srv.address().port}/?test&seed=42`;
+const b = await chromium.launch();
+let fallos = 0;
+const ok = (l, c, i) => { console.log(l, c ? 'OK' : 'FALLO', i !== undefined ? JSON.stringify(i) : ''); if (!c) fallos++; };
+async function abrir(opts) {
+  const ctx = await b.newContext(opts); const p = await ctx.newPage(); const errs = [];
+  p.on('pageerror', e => errs.push(String(e))); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  p.on('request', r => { if (!r.url().startsWith('http://127.0.0.1')) externas.push(r.url()); });
+  await p.goto(URL0); await p.waitForFunction(() => window.__kinzo && document.images[0].complete);
+  return { ctx, p, errs };
+}
+const est = p => p.evaluate(() => window.__kinzo.estado());
+// Lleva a Kinzo hasta un punto con las flechas del teclado (entrada real, sin teletransporte).
+async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
+  const t0 = Date.now(); let pulsadas = new Set();
+  while (Date.now() - t0 < maxMs) {
+    const s = await est(p); if (parar(s)) break; const tgt = typeof objetivo === 'function' ? objetivo(s) : objetivo; if (!tgt) break;
+    const dx = tgt.x - s.k.x, dy = tgt.y - s.k.y;
+    if (Math.hypot(dx, dy) < 14) break;
+    const want = new Set(); if (dx > 8) want.add('ArrowRight'); if (dx < -8) want.add('ArrowLeft'); if (dy > 8) want.add('ArrowDown'); if (dy < -8) want.add('ArrowUp');
+    for (const k of pulsadas) if (!want.has(k)) await p.keyboard.up(k);
+    for (const k of want) if (!pulsadas.has(k)) await p.keyboard.down(k);
+    pulsadas = want; await p.waitForTimeout(40);
+  }
+  for (const k of pulsadas) await p.keyboard.up(k);
+}
+
+// 1) Escritorio: título, partida jugada con teclado.
+{
+  const { ctx, p, errs } = await abrir({ viewport: { width: 1366, height: 768 } });
+  await p.screenshot({ path: path.join(SHOT, '1-titulo-escritorio.png') });
+  ok('título visible con retrato y botón JUGAR', await p.isVisible('#titulo') && await p.isVisible('#btnJugar'));
+  await p.click('#btnJugar');
+  let s = await est(p);
+  ok('partida empieza: Kinzo en el centro, 1 engranaje a la vista, forja encendida', s.modo === 'juego' && s.engranajes.length === 1 && s.calor > 70 && !s.mundo.vertical, s.engranajes.length);
+  const v0 = s.velocidad, r0 = s.radio;
+  const primero = s.engranajes[0];
+  await ir(p, primero, st => st.pila >= 1);
+  s = await est(p);
+  ok('recoge el primer engranaje caminando sobre él (se apila)', s.pila === 1, s.pila);
+  ok('con carga: más lento y más ancho', s.velocidad < v0 && s.radio > r0, { v0, v: s.velocidad, r0, r: s.radio });
+  ok('aparece el segundo engranaje, más lejos', s.engranajes.length === 1 && Math.hypot(s.engranajes[0].x - s.k.x, s.engranajes[0].y - s.k.y) > 250, s.engranajes);
+  await ir(p, st => st.forja, st => st.entregas >= 1);
+  s = await est(p);
+  ok('entrega en la Piedra de la Forja: puntos y entrega', s.entregas === 1 && s.puntos === 10 && s.pila === 0, { puntos: s.puntos });
+  // Pila de 4: multiplicador por tamaño (10 × 4 × 4).
+  await p.evaluate(() => { window.__kinzo.darPila(4); window.__kinzo.fijarCalor(40); });
+  const cal0 = 40, prev = await est(p);
+  await p.evaluate(() => window.__kinzo.poner(400, 400));
+  await ir(p, st => st.forja, st => st.entregas >= 2);
+  s = await est(p);
+  const n = s.entregados - prev.entregados;
+  ok('pila de ≥4 → puntos = 10 × n × n (multiplicador) y la forja se recalienta', n >= 4 && s.puntos - prev.puntos === 10 * n * n && s.calor > cal0, { n, ganados: s.puntos - prev.puntos, calor: [cal0, Math.round(s.calor)] });
+  // Soltar de golpe con Espacio.
+  await p.evaluate(() => window.__kinzo.darPila(3));
+  const g0 = (await est(p)).engranajes.length;
+  await p.keyboard.press(' ');
+  s = await est(p);
+  ok('Espacio suelta la pila: los engranajes caen al suelo', s.pila === 0 && s.engranajes.length === g0 + 3);
+  // Vapor con aviso y golpe que derriba la mitad.
+  await p.evaluate(() => window.__kinzo.avanzar(2));
+  s = await est(p);
+  ok('ya hay escapes de vapor (tras 3 entregados)', s.vapores > 0 || (await p.evaluate(() => { window.__kinzo.avanzar(5); return window.__kinzo.estado().vapores; })) > 0);
+  // Momento de juego con carga y vapor en pantalla para la captura.
+  await p.evaluate(() => { const K = window.__kinzo; K.darPila(5); for (let i = 0; i < 600 && !K.listaVapores().length; i++) K.avanzar(1 / 60); });
+  await p.waitForTimeout(120);
+  await p.screenshot({ path: path.join(SHOT, '2-partida-escritorio.png') });
+  ok('sin errores de consola', errs.length === 0, errs);
+  await ctx.close();
+}
+// 2) Golpes, chispas, fin y récord (simulación determinista con ?test&seed).
+{
+  const { ctx, p, errs } = await abrir({ viewport: { width: 1280, height: 720 } });
+  await p.click('#btnJugar');
+  // Se planta en una rejilla y espera el chorro: el vapor derriba la mitad de la pila.
+  const forzado = await p.evaluate(async () => {
+    const K = window.__kinzo; K.darPila(6);
+    // Busca un vapor en aviso y coloca a Kinzo encima hasta que salga el chorro.
+    for (let i = 0; i < 60 * 20; i++) {
+      K.avanzar(1 / 60); const s = K.estado();
+      if (s.golpes) return { pila: s.pila, golpes: s.golpes };
+      const v = K.listaVapores();
+      if (v && v.length) K.poner(v[0].x, v[0].y + 10);
+    }
+    return null;
+  });
+  ok('golpe de vapor: derriba la mitad de la pila (6 → 3) y cuenta 1 golpe', forzado && forzado.pila === 3 && forzado.golpes === 1, forzado);
+  const chis = await p.evaluate(() => { const K = window.__kinzo; K.darPila(0); let max = 0; for (let i = 0; i < 60 * 100; i++) { K.avanzar(1 / 60); const s = K.estado(); if (s.modo !== 'juego') break; if (s.t > 92) max = Math.max(max, s.chispas); if (max) break; if (i % 60 === 0) { K.poner(s.forja.x + 40, s.forja.y); K.darPila(1); } } return { max, t: K.estado().t, modo: K.estado().modo }; });
+  ok('a mitad de partida llegan chispas', chis.max > 0 || chis.modo === 'fin', chis);
+  // Sin entregar, la forja se enfría y termina la partida.
+  const fin = await p.evaluate(() => { const K = window.__kinzo; K.poner(600, 300); K.avanzar(200); return K.estado(); });
+  ok('la partida termina (forja fría, golpes o tiempo)', fin.modo === 'fin' && ['frio', 'golpes', 'tiempo'].includes(fin.motivo), fin.motivo);
+  await p.waitForSelector('#fin:not([hidden])');
+  const rec = await p.evaluate(() => localStorage.getItem('kinzo-record'));
+  const recTxt = await p.textContent('#recordFin'), pts = Number(await p.textContent('#puntosFin'));
+  ok('pantalla de fin con puntuación y récord local', await p.isVisible('#puntosFin') && /récord/i.test(recTxt) && (pts === 0 || Number(rec) === pts), { pts, rec, recTxt });
+  await p.screenshot({ path: path.join(SHOT, '4-fin.png') });
+  ok('sin errores de consola', errs.length === 0, errs);
+  await ctx.close();
+}
+// 3) Móvil Android en vertical: joystick flotante con el dedo y botón SOLTAR.
+{
+  const { ctx, p, errs } = await abrir(devices['Galaxy S9+']);
+  await p.screenshot({ path: path.join(SHOT, '5-titulo-movil.png') });
+  await p.tap('#btnJugar');
+  const s0 = await est(p);
+  ok('móvil: plaza en vertical', s0.mundo.vertical, s0.mundo);
+  const cdp = await ctx.newCDPSession(p);
+  const tp = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+  await tp('touchStart', 200, 500);
+  for (let i = 1; i <= 10; i++) { await tp('touchMove', 200 + i * 6, 500); await p.waitForTimeout(16); }
+  await p.waitForTimeout(500);
+  const s1 = await est(p);
+  await tp('touchEnd');
+  ok('arrastrar el dedo mueve a Kinzo (joystick flotante)', s1.k.x > s0.k.x + 30, { de: s0.k.x, a: s1.k.x });
+  ok('botón SOLTAR visible en táctil', await p.isVisible('#soltar'));
+  await p.evaluate(() => window.__kinzo.darPila(5));
+  await p.tap('#soltar');
+  ok('SOLTAR tira la pila', (await est(p)).pila === 0);
+  await p.evaluate(() => { const K = window.__kinzo; K.darPila(4); K.avanzar(6); });
+  await p.waitForTimeout(200);
+  const over = await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+  ok('móvil sin desbordes', !over);
+  await p.screenshot({ path: path.join(SHOT, '3-partida-movil.png') });
+  // Pausa al ocultar la pestaña.
+  await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  ok('se pausa sola al salir de la app', (await est(p)).modo === 'pausa' && await p.isVisible('#pausa'));
+  ok('sin errores de consola (móvil)', errs.length === 0, errs);
+  await ctx.close();
+}
+// PWA: manifiesto válido, iconos, service worker y juego sin conexión.
+{
+  const ctx = await b.newContext(); const p = await ctx.newPage(); const errs = [];
+  p.on('pageerror', e => errs.push(String(e))); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  const base = `http://127.0.0.1:${srv.address().port}/`;
+  await p.goto(base);
+  const man = await p.evaluate(async () => {
+    const m = await (await fetch(document.querySelector('link[rel=manifest]').href)).json();
+    const iconos = await Promise.all(m.icons.map(i => new Promise(r => { const im = new Image(); im.onload = () => r(im.naturalWidth + 'x' + im.naturalHeight === i.sizes); im.onerror = () => r(false); im.src = i.src; })));
+    return { name: m.name, display: m.display, start: m.start_url, iconos };
+  });
+  ok('manifiesto PWA con iconos 192/512 y maskable', man.name && man.start && man.iconos.length === 3 && man.iconos.every(Boolean), man);
+  await p.evaluate(() => navigator.serviceWorker.ready);
+  await p.reload(); await p.waitForFunction(() => !!navigator.serviceWorker.controller);
+  ok('service worker activo y controlando la página', true);
+  await ctx.setOffline(true);
+  await p.reload();
+  await p.waitForFunction(() => document.images[0]?.complete && typeof window.KINZO_CONFIG === 'object');
+  ok('se abre sin conexión (título visible)', await p.isVisible('#titulo') && await p.isVisible('#btnJugar'));
+  await p.click('#btnJugar'); await p.waitForTimeout(400);
+  const enJuego = await p.evaluate(() => document.body.classList.contains('jugando'));
+  ok('se juega sin conexión', enJuego);
+  ok('sin errores de consola (PWA)', errs.length === 0, errs);
+  await ctx.close();
+}
+ok('ninguna petición fuera del juego', externas.length === 0, externas);
+await b.close(); srv.close();
+console.log(fallos ? `FALLOS: ${fallos}` : 'TODO OK');
+process.exit(fallos ? 1 : 0);

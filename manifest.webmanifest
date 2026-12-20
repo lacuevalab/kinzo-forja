@@ -1,0 +1,17 @@
+{
+  "name": "Kinzo y la Forja",
+  "short_name": "Kinzo",
+  "description": "Arcade de 3 minutos en la plaza de Ferrum: apila engranajes y llévalos a la forja.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#120c08",
+  "theme_color": "#1a1008",
+  "icons": [
+    { "src": "iconos/icono-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "iconos/icono-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "iconos/icono-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
