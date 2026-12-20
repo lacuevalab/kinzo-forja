@@ -8,10 +8,10 @@
 <link rel="icon" href="iconos/icono-192.png">
 <link rel="apple-touch-icon" href="iconos/icono-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Kinzo y la Forja</title>
-<meta name="claude:search" content="Juego arcade de navegador de unos tres minutos en una plaza nocturna de estilo steampunk. Un duende con sombrero de seta apila engranajes de cobre y corre a entregarlos en una piedra de forja que se enfría, esquivando vapor y chispas. Se juega con teclado o con un joystick táctil en el móvil.">
+<title>Kinzo y los Engranajes</title>
+<meta name="claude:search" content="Juego arcade de navegador de unos tres minutos en una plaza nocturna de estilo steampunk. Un duende con sombrero de seta apila engranajes de cobre y corre a entregarlos en un taller, esquivando vapor, chispas y ratas de hollín. Se juega con teclado o con un joystick táctil en el móvil.">
 <style>
-  :root { --brasa: #ff8a2b; --cobre: #c8713c; --verdin: #3fb5a3; --carbon: #120c08; --crema: #f6e6cc }
+  :root { --brasa: #ff8a2b; --cobre: #c8713c; --verdin: #3fb5a3; --carbon: #120c08; --crema: #f6e6cc; --sat: env(safe-area-inset-top, 0px); --sal: env(safe-area-inset-left, 0px) }
   * { box-sizing: border-box }
   html, body { margin: 0; height: 100%; background: var(--carbon); color: var(--crema); font-family: "Trebuchet MS", system-ui, sans-serif;
     overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent }
@@ -22,7 +22,6 @@
   .tarjeta { display: grid; justify-items: center; gap: 12px; text-align: center; max-width: 520px; width: 100% }
   h1 { margin: 0; font-size: clamp(2rem, 7vw, 3.4rem); letter-spacing: .04em; color: #ffd08a; text-shadow: 0 0 18px #ff7a1a88, 0 3px 0 #5a2a0c; line-height: 1.05 }
   h1 small { display: block; font-size: .42em; letter-spacing: .3em; color: var(--verdin); text-shadow: none; margin-bottom: 6px }
-  .retrato { width: min(42vw, 210px); height: auto; filter: drop-shadow(0 0 22px #ff7a1a66) }
   button { font: inherit; cursor: pointer; border: 2px solid #ffb35c; color: #2a1405; background: linear-gradient(#ffcf7a, #ff8a2b); border-radius: 14px;
     padding: 12px 28px; font-size: 1.2rem; font-weight: 800; letter-spacing: .05em; min-height: 52px; box-shadow: 0 4px 0 #7a3a0e, 0 0 24px #ff7a1a55 }
   button:active { transform: translateY(2px); box-shadow: 0 2px 0 #7a3a0e }
@@ -69,10 +68,34 @@
   #fin .pista { color: #b89a78; font-size: .85rem; margin: 0 }
   body.tactil #fin .pista { display: none }
   body.tactil .controles span:not(.movil) { display: none }
+  /* Portada en dos columnas: Kinzo en 3D (hoja de giro) a la izquierda, menú a la derecha. */
+  #titulo { align-items: start }
+  .portada { display: grid; grid-template-columns: minmax(220px, 380px) minmax(300px, 520px); gap: clamp(16px, 4vw, 48px); align-items: center; width: min(100%, 980px); margin: auto 0 }
+  .escena { position: relative; display: grid; justify-items: center; gap: 6px }
+  .escena::before { content: ''; position: absolute; inset: 8% 4% 14%; border-radius: 50%; background: radial-gradient(closest-side, #ff8a2b33, #3fb5a31a 60%, transparent); z-index: -1 }
+  #visor { width: 100%; aspect-ratio: 4 / 5; max-height: 62vh; display: block; cursor: grab; touch-action: none; border-radius: 18px }
+  #visor.agarrado { cursor: grabbing }
+  #visor:focus-visible { outline: 3px solid var(--verdin); outline-offset: 2px }
+  .escena p { margin: 0; font-size: .8rem; color: #9c8466 }
+  .menu { display: grid; justify-items: center; gap: 12px; text-align: center }
+  .menu .lema { margin: -4px 0 0; color: #e9cfa8; font-size: 1rem; max-width: 34ch }
+  .acciones { display: grid; justify-items: center; gap: 4px }
+  .acciones .record { margin: 0 }
+  #btnJugar { padding-inline: 56px; font-size: 1.35rem }
+  .datos { margin: 0; color: #e9cfa8; font-weight: 700 }
+  @media (max-width: 720px) {
+    .portada { grid-template-columns: 1fr; gap: 6px }
+    #visor { width: min(56vw, 230px); max-height: 34vh }
+    .escena p, .menu .lema { display: none }
+    /* JUGAR siempre a mano en el móvil, aunque haya que desplazar para ver los retos. */
+    .acciones { position: sticky; bottom: 0; z-index: 2; width: calc(100% + 32px); margin: 0 -16px; padding: 10px 16px max(12px, env(safe-area-inset-bottom));
+      background: linear-gradient(#0d080500, #0d0805f0 30%) }
+    .menu { gap: 10px }
+  }
 </style>
 </head>
 <body>
-<canvas id="juego" aria-label="Plaza de Ferrum: Kinzo y la Forja"></canvas>
+<canvas id="juego" aria-label="Plaza de Ferrum: Kinzo y los Engranajes"></canvas>
 
 <div id="hudBotones" hidden>
   <button id="btnSonido" type="button" aria-label="Sonido activado" title="Sonido">♪</button>
@@ -81,19 +104,27 @@
 <button id="soltar" type="button" aria-label="Soltar la pila de golpe">SOLTAR</button>
 
 <section id="titulo" class="pantalla" aria-labelledby="t1">
-  <div class="tarjeta">
-    <img class="retrato" src="assets/kinzo-retrato.png" alt="Kinzo, el goblin del sombrero de seta" width="360" height="450">
-    <h1 id="t1"><small>FERRUM</small>Kinzo y la Forja</h1>
-    <div class="controles">
-      <span><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> / <kbd>WASD</kbd></span>
-      <span><kbd>Espacio</kbd> soltar</span>
-      <span class="movil">Móvil: arrastra el dedo</span>
+  <div class="portada">
+    <div class="escena">
+      <canvas id="visor" tabindex="0" role="img" aria-label="Kinzo, el goblin del sombrero de seta, caminando. Arrastra para girarlo."></canvas>
+      <p>Arrastra para girar a Kinzo</p>
     </div>
-    <div id="personajes" class="personajes" role="group" aria-label="Elige personaje"></div>
-    <button id="btnJugar" type="button">JUGAR</button>
-    <p class="record" id="recordTitulo"></p>
-    <p class="rango" id="rangoTitulo"></p>
-    <ul class="retos" id="retosTitulo"></ul>
+    <div class="menu">
+      <h1 id="t1"><small>FERRUM</small>Kinzo y los Engranajes</h1>
+      <p class="lema">Apila engranajes de cobre en el sombrero y llévalos al Taller de Pikra antes de que acabe la jornada.</p>
+      <div class="controles">
+        <span><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> / <kbd>WASD</kbd></span>
+        <span><kbd>Espacio</kbd> soltar</span>
+        <span class="movil">Móvil: arrastra el dedo</span>
+      </div>
+      <div id="personajes" class="personajes" role="group" aria-label="Elige personaje"></div>
+      <div class="acciones">
+        <button id="btnJugar" type="button">JUGAR</button>
+        <p class="record" id="recordTitulo"></p>
+      </div>
+      <p class="rango" id="rangoTitulo"></p>
+      <ul class="retos" id="retosTitulo"></ul>
+    </div>
   </div>
 </section>
 
@@ -106,9 +137,10 @@
 
 <section id="fin" class="pantalla" hidden aria-labelledby="t3">
   <div class="tarjeta">
-    <h1 id="t3">¡La forja aguantó!</h1>
+    <h1 id="t3">¡Jornada completa!</h1>
     <p class="motivo" id="motivo"></p>
     <div class="puntos" id="puntosFin">0</div>
+    <p class="datos" id="datosFin"></p>
     <p class="record" id="recordFin"></p>
     <div class="fila"><button id="btnOtra" type="button">OTRA VEZ</button><button id="btnMenu" class="sec" type="button">MENÚ</button></div>
     <p class="pista">Enter o Espacio: otra partida</p>
@@ -119,7 +151,7 @@
 
 <section id="mejora" class="pantalla" hidden aria-labelledby="t4">
   <div class="tarjeta">
-    <h1 id="t4"><small id="nivelTxt">Nivel de forja</small>Elige una mejora</h1>
+    <h1 id="t4"><small id="nivelTxt">Nivel de taller</small>Elige una mejora</h1>
     <div id="cartas"></div>
   </div>
 </section>

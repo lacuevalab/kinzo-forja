@@ -1,7 +1,7 @@
 {
-  "name": "Kinzo y la Forja",
+  "name": "Kinzo y los Engranajes",
   "short_name": "Kinzo",
-  "description": "Arcade de 3 minutos en la plaza de Ferrum: apila engranajes y llévalos a la forja.",
+  "description": "Arcade de 3 minutos en la plaza de Ferrum: apila engranajes y llévalos al Taller de Pikra.",
   "lang": "es",
   "start_url": "./",
   "scope": "./",

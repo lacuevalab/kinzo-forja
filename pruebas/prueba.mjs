@@ -1,4 +1,4 @@
-// Prueba automática de Kinzo y la Forja en Chromium (Playwright preinstalado; no es dependencia del juego).
+// Prueba automática de Kinzo y los Engranajes en Chromium (Playwright preinstalado; no es dependencia del juego).
 // Uso: node pruebas/prueba.mjs [carpeta-capturas]
 import { createRequire } from 'node:module';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
@@ -22,7 +22,7 @@ async function abrir(opts) {
   const ctx = await b.newContext(opts); const p = await ctx.newPage(); const errs = [];
   p.on('pageerror', e => errs.push(String(e))); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
   p.on('request', r => { if (!r.url().startsWith('http://127.0.0.1')) externas.push(r.url()); });
-  await p.goto(URL0); await p.waitForFunction(() => window.__kinzo && document.images[0].complete);
+  await p.goto(URL0); await p.waitForFunction(() => window.__kinzo && window.__kinzo.listo());
   return { ctx, p, errs };
 }
 const est = p => p.evaluate(() => window.__kinzo.estado());
@@ -45,10 +45,11 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
 {
   const { ctx, p, errs } = await abrir({ viewport: { width: 1366, height: 768 } });
   await p.screenshot({ path: path.join(SHOT, '1-titulo-escritorio.png') });
-  ok('título visible con retrato y botón JUGAR', await p.isVisible('#titulo') && await p.isVisible('#btnJugar'));
+  ok('título visible con Kinzo en 3D y botón JUGAR', await p.isVisible('#titulo') && await p.isVisible('#visor') && await p.isVisible('#btnJugar'));
+  ok('el visor de la portada dibuja a Kinzo', await p.evaluate(() => { const v = document.getElementById('visor'); const d = v.getContext('2d').getImageData(0, 0, v.width, v.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return true; return false; }));
   await p.click('#btnJugar');
   let s = await est(p);
-  ok('partida empieza: Kinzo en el centro, 1 engranaje a la vista, forja encendida', s.modo === 'juego' && s.engranajes.length === 1 && s.calor > 70 && !s.mundo.vertical, s.engranajes.length);
+  ok('partida empieza: Kinzo en el centro, 1 engranaje a la vista, jornada de 3 minutos', s.modo === 'juego' && s.engranajes.length === 1 && s.duracion === 180 && !s.mundo.vertical, s.engranajes.length);
   const v0 = s.velocidad, r0 = s.radio;
   const primero = s.engranajes[0];
   await ir(p, primero, st => st.pila >= 1);
@@ -56,17 +57,16 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
   ok('recoge el primer engranaje caminando sobre él (se apila)', s.pila === 1, s.pila);
   ok('con carga: más lento y más ancho', s.velocidad < v0 && s.radio > r0, { v0, v: s.velocidad, r0, r: s.radio });
   ok('aparece el segundo engranaje, más lejos', s.engranajes.length === 1 && Math.hypot(s.engranajes[0].x - s.k.x, s.engranajes[0].y - s.k.y) > 250, s.engranajes);
-  await ir(p, st => st.forja, st => st.entregas >= 1);
+  await ir(p, st => st.taller, st => st.entregas >= 1);
   s = await est(p);
-  ok('entrega en la Piedra de la Forja: puntos y entrega', s.entregas === 1 && s.puntos === 10 && s.pila === 0, { puntos: s.puntos });
+  ok('entrega en el Taller de Pikra: puntos y entrega', s.entregas === 1 && s.puntos === 10 && s.pila === 0, { puntos: s.puntos });
   // Pila de 4: multiplicador por tamaño (10 × 4 × 4).
-  // Se aleja de la forja ANTES de cargar la pila (si no, la entrega antes de medir).
-  const prev = await p.evaluate(() => { const K = window.__kinzo; K.poner(400, 400); K.darPila(4); K.fijarCalor(40); return K.estado(); });
-  const cal0 = 40;
-  await ir(p, st => st.forja, st => st.entregas >= 2);
+  // Se aleja del taller ANTES de cargar la pila (si no, la entrega antes de medir).
+  const prev = await p.evaluate(() => { const K = window.__kinzo; K.poner(400, 400); K.darPila(4); return K.estado(); });
+  await ir(p, st => st.taller, st => st.entregas >= 2);
   s = await est(p);
   const n = s.entregados - prev.entregados;
-  ok('pila de ≥4 → puntos = 10 × n × n × racha (multiplicador) y la forja se recalienta', n >= 4 && prev.mult > 1 && s.puntos - prev.puntos === Math.round(10 * n * n * prev.mult) && s.calor > cal0, { n, mult: prev.mult, ganados: s.puntos - prev.puntos, calor: [cal0, Math.round(s.calor)] });
+  ok('pila de ≥4 → puntos = 10 × n × n × racha (multiplicador)', n >= 4 && prev.mult > 1 && s.puntos - prev.puntos === Math.round(10 * n * n * prev.mult), { n, mult: prev.mult, ganados: s.puntos - prev.puntos });
   // Mejora 1 de 3 al pasar el primer umbral de puntos (Vampire Survivors).
   await p.waitForSelector('#mejora:not([hidden])', { timeout: 2000 }).catch(() => {});
   ok('al pasar el umbral se pausa y ofrece 3 mejoras', s.modo === 'mejora' && await p.isVisible('#mejora') && (await p.$$('.carta')).length === 3, { modo: s.modo });
@@ -110,16 +110,16 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
     return null;
   });
   ok('golpe de vapor: derriba la mitad de la pila (6 → 3) y cuenta 1 golpe', forzado && forzado.pila === 3 && forzado.golpes === 1, forzado);
-  const chis = await p.evaluate(() => { const K = window.__kinzo; K.darPila(0); let max = 0; for (let i = 0; i < 60 * 100; i++) { K.avanzar(1 / 60); const s = K.estado(); if (s.modo !== 'juego') break; if (s.t > 92) max = Math.max(max, s.chispas); if (max) break; if (i % 60 === 0) { K.poner(s.forja.x + 40, s.forja.y); K.darPila(1); } } return { max, t: K.estado().t, modo: K.estado().modo }; });
+  const chis = await p.evaluate(() => { const K = window.__kinzo; K.darPila(0); let max = 0; for (let i = 0; i < 60 * 100; i++) { K.avanzar(1 / 60); const s = K.estado(); if (s.modo !== 'juego') break; if (s.t > 92) max = Math.max(max, s.chispas); if (max) break; if (i % 60 === 0) { K.poner(s.taller.x + 40, s.taller.y); K.darPila(1); } } return { max, t: K.estado().t, modo: K.estado().modo }; });
   ok('a mitad de partida llegan chispas', chis.max > 0 || chis.modo === 'fin', chis);
-  // Sin entregar, la forja se enfría y termina la partida.
-  const fin = await p.evaluate(() => { const K = window.__kinzo; K.poner(600, 300); K.avanzar(200); return K.estado(); });
-  ok('la partida termina (forja fría, golpes o tiempo)', fin.modo === 'fin' && ['frio', 'golpes', 'tiempo'].includes(fin.motivo), fin.motivo);
+  // La jornada termina por tiempo (más el Turno largo si salió) o por golpes.
+  const fin = await p.evaluate(() => { const K = window.__kinzo; K.poner(600, 300); K.avanzar(260); return K.estado(); });
+  ok('la partida termina (tiempo o golpes)', fin.modo === 'fin' && ['golpes', 'tiempo'].includes(fin.motivo), fin.motivo);
   await p.waitForSelector('#fin:not([hidden])');
   const rec = await p.evaluate(() => localStorage.getItem('kinzo-record'));
   const recTxt = await p.textContent('#recordFin'), pts = Number(await p.textContent('#puntosFin'));
   ok('pantalla de fin con puntuación y cuánto faltó para el récord', await p.isVisible('#puntosFin') && /te faltaron \d+ para tu récord/i.test(recTxt) && Number(rec) === 999999, { pts, rec, recTxt });
-  ok('fin muestra rango y 3 retos', /Rango de forjador/.test(await p.textContent('#rangoFin')) && (await p.$$('#retosFin li')).length === 3);
+  ok('fin muestra rango, resumen de entregas y 3 retos', /engranajes|Ninguna/.test(await p.textContent('#datosFin')) && /Rango de mecánico/.test(await p.textContent('#rangoFin')) && (await p.$$('#retosFin li')).length === 3);
   const meta = await p.evaluate(() => window.__kinzo.meta());
   ok('retos guardados: siempre 3 activos', meta.retos.length === 3 && typeof meta.rango === 'number', meta);
   await p.screenshot({ path: path.join(SHOT, '4-fin.png') });
@@ -187,7 +187,7 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
   await p.screenshot({ path: path.join(SHOT, '8-ratas-pikra.png') });
   // Tic: pequeño y rápido, carga menos (desde el título, partida nueva).
   await p.evaluate(() => { localStorage.setItem('kinzo-pj', 'tic'); }); await p.reload();
-  await p.waitForFunction(() => window.__kinzo && document.images[0].complete);
+  await p.waitForFunction(() => window.__kinzo && window.__kinzo.listo());
   await p.click('#btnJugar');
   const t = await est(p);
   ok('Tic: más rápido, blanco más pequeño y carga 4 menos', t.pj === 'tic' && t.velocidad > 300 && t.radio === 12 && t.pilaMax === 10, { v: t.velocidad, r: t.radio, pilaMax: t.pilaMax });
@@ -201,11 +201,11 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
 {
   const { ctx, p, errs } = await abrir({ ...devices['Galaxy S9+'], viewport: { width: 360, height: 600 } });
   await p.evaluate(() => { localStorage.setItem('kinzo-record', 'abc'); localStorage.setItem('kinzo-meta', '{"rango":"x","retos":[{"tipo":"pila","n":"y"},null]}'); });
-  await p.reload(); await p.waitForFunction(() => window.__kinzo && document.images[0].complete);
+  await p.reload(); await p.waitForFunction(() => window.__kinzo && window.__kinzo.listo());
   ok('datos corruptos: sin NaN en el título', !/NaN/.test(await p.textContent('#titulo')));
   ok('táctil: solo la instrucción de dedo en el título', await p.isVisible('.controles .movil') && !(await p.isVisible('.controles span:not(.movil)')));
   await p.tap('#btnJugar');
-  await p.evaluate(() => { const K = window.__kinzo; K.poner(300, 300); K.darPila(5); const f = K.estado().forja; K.poner(f.x, f.y - 40); K.avanzar(.1); });
+  await p.evaluate(() => { const K = window.__kinzo; K.poner(300, 300); K.darPila(5); const f = K.estado().taller; K.poner(f.x, f.y - 40); K.avanzar(.1); });
   await p.waitForSelector('#mejora:not([hidden])', { timeout: 2000 }).catch(() => {});
   const cabe = await p.evaluate(() => [...document.querySelectorAll('.carta')].every(c => c.getBoundingClientRect().bottom <= innerHeight));
   ok('móvil bajo (360×600): las 3 cartas de mejora caben sin scroll', cabe && (await p.$$('.carta')).length === 3);
@@ -230,7 +230,7 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
   ok('service worker activo y controlando la página', true);
   await ctx.setOffline(true);
   await p.reload();
-  await p.waitForFunction(() => document.images[0]?.complete && typeof window.KINZO_CONFIG === 'object');
+  await p.waitForFunction(() => typeof window.KINZO_CONFIG === 'object' && document.getElementById('btnJugar'));
   ok('se abre sin conexión (título visible)', await p.isVisible('#titulo') && await p.isVisible('#btnJugar'));
   await p.click('#btnJugar'); await p.waitForTimeout(400);
   const enJuego = await p.evaluate(() => document.body.classList.contains('jugando'));

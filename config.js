@@ -1,8 +1,8 @@
-// Kinzo y la Forja — todos los números de ajuste en un solo sitio.
+// Kinzo y los Engranajes — todos los números de ajuste en un solo sitio.
 // Tiempos en segundos, distancias en unidades de la plaza (la plaza mide ~1200×720 en horizontal
 // o ~720×1120 en vertical), velocidades en unidades por segundo.
 window.KINZO_CONFIG = {
-  partida: { duracion: 180 },
+  partida: { duracion: 180, turnoPorNivel: 15 }, // mejora «Turno largo»: segundos extra por nivel
 
   kinzo: {
     velocidad: 270,          // sin carga
@@ -22,13 +22,9 @@ window.KINZO_CONFIG = {
     distanciaMinimaAKinzo: 140
   },
 
-  forja: {
-    calorInicial: 78,
-    calorMaximo: 100,
-    enfriamiento: [1.9, 2.6, 3.4],   // calor perdido por segundo, por tercio
-    calorPorEngranaje: 6,
-    calorBonoPorPila: 2,             // extra por cada engranaje de la pila (premia pilas grandes)
-    radioEntrega: 64
+  taller: {
+    radioEntrega: 64,                // distancia al banco de Pikra para entregar la pila
+    mesaPorNivel: 22                 // mejora «Mesa ancha»: radio extra por nivel
   },
 
   puntos: { porEngranaje: 10 },      // entrega = porEngranaje × n × n (el multiplicador es el tamaño de la pila)
@@ -74,12 +70,23 @@ window.KINZO_CONFIG = {
     vision: 380,
     roba: 2,
     radio: 15,
-    distanciaForja: 120        // no se acercan a la forja
+    distanciaTaller: 120       // no se acercan al taller
   },
+  // Personajes. «hoja» es una hoja de sprites renderizada de su modelo 3D (ver hojas, abajo); «alto» es lo que mide
+  // el modelo en la plaza y «altura», dónde se apoya la pila de engranajes.
   personajes: {
-    kinzo: { nombre: 'Kinzo', desc: 'Equilibrado', altura: 70 },
-    pikra: { nombre: 'Pikra', desc: 'Empieza con el Imán de cobre, pero carga 2 engranajes menos', mejoras: { iman: 1 }, pilaMenos: 2, altura: 68, sprite: 'assets/pikra.png', alto: 64 },
+    kinzo: { nombre: 'Kinzo', desc: 'Equilibrado', altura: 78, hoja: 'kinzoPaseo', alto: 72 },
+    pikra: { nombre: 'Pikra', desc: 'Empieza con el Imán de cobre, pero carga 2 engranajes menos', mejoras: { iman: 1 }, pilaMenos: 2, altura: 70, hoja: 'pikra', cuadro: 10, alto: 64 },
     tic:   { nombre: 'Tic', desc: 'Pequeño y rápido, pero carga 4 engranajes menos', velocidad: 1.15, radioMenos: 5, pilaMenos: 4, altura: 44, sprite: 'assets/tic.png', alto: 40 }
+  },
+
+  // Hojas de sprites horneadas de los GLB (que no se suben a este repo): fotogramas de fw×fh en filas de «cols»;
+  // «pie» es la fila de píxeles donde caen los pies y «unidad» lo que mide en píxeles el modelo entero.
+  hojas: {
+    kinzoPaseo: { src: 'assets/kinzo-paseo.png', fw: 116, fh: 183, cols: 8, n: 16, pie: 167.3, unidad: 162.7, quieto: 4 },
+    kinzoGiro:  { src: 'assets/kinzo-giro.png', fw: 162, fh: 236, cols: 8, n: 48, pie: 217.1, unidad: 208.2 },
+    // Pikra: 5 giros quieta (0–4), los mismos saludando (5–9) y de perfil para jugar (10).
+    pikra:      { src: 'assets/pikra-taller.png', fw: 110, fh: 169, cols: 11, n: 11, pie: 157.2, unidad: 146.4, giros: [-50, -25, 0, 25, 50] }
   },
 
   sonido: { volumen: 0.5 }
