@@ -1,5 +1,5 @@
-// Kinzo y la Forja — juego completo en canvas 2D. Sin librerías ni red: todo se dibuja en código
-// salvo los dos recursos propios (engranaje y Piedra de la Forja) y el retrato del título.
+// Kinzo y los Engranajes — juego completo en canvas 2D. Sin librerías ni red: la plaza y el taller se dibujan
+// en código; el engranaje y los personajes son imágenes (Kinzo y Pikra, hojas de sprites horneadas de sus modelos 3D).
 (() => {
   'use strict';
   const C = window.KINZO_CONFIG;
@@ -14,8 +14,9 @@
 
   // ---------- recursos ----------
   const cargar = src => { const i = new Image(); i.src = src; return i; };
-  const IMG = { gear: cargar('assets/engranaje-cobre.png'), stone: cargar('assets/piedra-de-la-forja.png'), taller: cargar('assets/forja-taller.png') };
+  const IMG = { gear: cargar('assets/engranaje-cobre.png') };
   const SPRITE = {}; for (const [id, P] of Object.entries(C.personajes)) if (P.sprite) SPRITE[id] = cargar(P.sprite);
+  const HOJA = {}; for (const [id, H] of Object.entries(C.hojas)) HOJA[id] = cargar(H.src);
   const listo = im => im && im.complete && im.naturalWidth > 0;
   let gearSprite = null; // engranaje reescalado una vez (rendimiento en móvil)
   function prepGear() {
@@ -40,14 +41,15 @@
     VW = innerWidth; VH = innerHeight; dpr = Math.min(devicePixelRatio || 1, 2);
     cv.width = Math.round(VW * dpr); cv.height = Math.round(VH * dpr);
     esc = Math.min(VW / W, VH / H); offX = (VW - W * esc) / 2; offY = (VH - H * esc) / 2;
-    fondo = pintarFondo(); viñeta = pintarViñeta();
+    fondo = pintarFondo(); viñeta = pintarViñeta(); leerSafe();
   }
 
   // ---------- trazado de la plaza ----------
   function trazar(W, H, vertical) {
     const top = vertical ? 170 : 150;
     const area = { x0: 34, y0: top + 16, x1: W - 34, y1: H - 34 };
-    const forja = vertical ? { x: W / 2, y: H - 118 } : { x: 118, y: H * 0.62 };
+    const taller = vertical ? { x: W / 2 - 40, y: H - 118 } : { x: 118, y: H * 0.62 };
+    const ayudante = vertical ? { x: taller.x + 100, y: taller.y - 2 } : { x: taller.x + 92, y: taller.y - 6 }; // Pikra, junto a su banco
     const fr = (fx, fy) => ({ x: lerp(area.x0, area.x1, fx), y: lerp(area.y0, area.y1, fy) });
     const rejillas = (vertical
       ? [[.22, .1], [.78, .12], [.5, .3], [.18, .45], [.82, .5], [.42, .62], [.72, .74], [.24, .78]]
@@ -55,7 +57,7 @@
     const farolas = vertical
       ? [{ x: 40, y: top + 84 }, { x: W - 40, y: top + 84 }, { x: 40, y: H - 60 }, { x: W - 40, y: H - 60 }, { x: 40, y: H * .55 }, { x: W - 40, y: H * .55 }]
       : [{ x: 44, y: top + 78 }, { x: W - 44, y: top + 78 }, { x: 44, y: H - 50 }, { x: W - 44, y: H - 50 }, { x: W * .45, y: H - 26 }];
-    return { vertical, top, area, forja, rejillas, farolas };
+    return { vertical, top, area, taller, ayudante, rejillas, farolas };
   }
 
   // ---------- dibujo del fondo (una vez por tamaño) ----------
@@ -76,9 +78,9 @@
         g.fillStyle = 'rgba(255,190,120,.05)'; redondo(g, x + 2, y + 1, w - 4, h * .4, 5); g.fill();
       }
     }
-    // Luz cálida del suelo bajo las farolas y la forja (horneada).
+    // Luz cálida del suelo bajo las farolas y el taller (horneada).
     for (const f of L.farolas) halo(g, f.x, f.y + 10, 170, 'rgba(255,150,60,.16)');
-    halo(g, L.forja.x, L.forja.y, 260, 'rgba(255,110,30,.14)');
+    halo(g, L.taller.x + 40, L.taller.y, 240, 'rgba(255,140,60,.12)');
     // Tuberías de cobre con verdín que llevan el vapor a las rejillas.
     g.lineCap = 'round';
     for (const p of L.rejillas) {
@@ -152,9 +154,8 @@
         engranajeForma(g, bx + 13, by + 16, 9, 8, '#d45a1c', '#e8d6b4');
       }
     }
-    // Rótulos de decorado: la taberna de Borga y el taller de Pikra.
-    rotulo(g, anchoCasa * .5, base - 8, 'Taberna de Borga', 'jarra');
-    rotulo(g, W - anchoCasa * .5, base - 8, 'Taller de Pikra', 'engranaje');
+    // Rótulo de decorado: la taberna de Borga (el Taller de Pikra está en la plaza).
+    rotulo(g, W - anchoCasa * .5, base - 8, 'Taberna de Borga', 'jarra'); // a la derecha: a la izquierda queda el panel de puntos
     g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, base, W, 10);
   }
   function rotulo(g, x, y, texto, icono) {
@@ -177,10 +178,12 @@
   }
 
   // ---------- estado ----------
-  const S = { modo: 'titulo', t: 0, puntos: 0, calor: 0, pila: 0, golpes: 0, entregados: 0, entregas: 0, motivo: '',
+  const S = { modo: 'titulo', t: 0, puntos: 0, pila: 0, golpes: 0, entregados: 0, entregas: 0, motivo: '',
     k: { x: 0, y: 0, dir: 1, paso: 0, inv: 0, incl: 0, vx: 0, vy: 0 },
     engranajes: [], vapores: [], chispas: [], parts: [], textos: [], tutorial: 0, sigEngr: 0, sigVapor: 0, sigChispa: 0, vaporOn: false, temblor: 0, destello: 0 };
-  const tercio = () => (S.t < C.partida.duracion / 3 ? 0 : S.t < C.partida.duracion * 2 / 3 ? 1 : 2);
+  const duracion = () => C.partida.duracion + C.partida.turnoPorNivel * (S.m?.turno || 0);
+  const tercio = () => (S.t < duracion() / 3 ? 0 : S.t < duracion() * 2 / 3 ? 1 : 2);
+  const radioEntrega = () => C.taller.radioEntrega + C.taller.mesaPorNivel * (S.m?.mesa || 0);
   const radioK = () => C.kinzo.radio - (C.personajes[S.pj]?.radioMenos || 0) + C.kinzo.radioPorEngranaje * S.pila;
   const velK = () => C.kinzo.velocidad * (C.personajes[S.pj]?.velocidad || 1) * Math.max(C.kinzo.velocidadMinima, 1 - C.kinzo.frenoPorEngranaje * Math.pow(.72, S.m.botas) * S.pila);
   const vibrar = p => { try { navigator.vibrate?.(p); } catch { /* sin vibración */ } };
@@ -190,8 +193,8 @@
     iman:     { nombre: 'Imán de cobre',      max: 3, desc: n => `Recoges engranajes desde más lejos (nivel ${n})` },
     botas:    { nombre: 'Sandalias ligeras',  max: 3, desc: () => 'La pila te frena menos' },
     sombrero: { nombre: 'Sombrero ancho',     max: 2, desc: () => 'Caben 3 engranajes más en la pila' },
-    fuelle:   { nombre: 'Fuelle',             max: 3, desc: () => 'La forja se enfría más despacio' },
-    brasas:   { nombre: 'Brasas vivas',       max: 2, desc: () => 'Cada entrega calienta más la forja' },
+    mesa:     { nombre: 'Mesa ancha',         max: 2, desc: () => 'Entregas en el taller desde más lejos' },
+    turno:    { nombre: 'Turno largo',        max: 2, desc: () => `La jornada dura ${C.partida.turnoPorNivel} segundos más` },
     tuerca:   { nombre: 'Tuerca de repuesto', max: 2, desc: () => 'Aguantas un golpe más sin entregar' },
     oido:     { nombre: 'Oído fino',          max: 2, desc: () => 'El vapor avisa antes de salir' }
   };
@@ -234,7 +237,7 @@
 
   function nuevaPartida() {
     elegirMundo(); resize();
-    Object.assign(S, { modo: 'juego', t: 0, puntos: 0, calor: C.forja.calorInicial, pila: 0, golpes: 0, entregados: 0, entregas: 0, motivo: '',
+    Object.assign(S, { modo: 'juego', t: 0, puntos: 0, pila: 0, golpes: 0, entregados: 0, entregas: 0, motivo: '',
       engranajes: [], vapores: [], chispas: [], parts: [], textos: [], tutorial: 3, sigEngr: 0, sigVapor: 0, sigChispa: C.chispas.empiezan, vaporOn: false, temblor: 0, destello: 0,
       m: { ...modsVacios(), ...(C.personajes[S.pj]?.mejoras || {}) }, ratas: [], sigRata: C.ratas.empiezan, racha: 0, nivel: 0, pendiente: false, banner: null,
       record: numero(almacen.get('kinzo-record')), batido: false,
@@ -242,7 +245,7 @@
       st: { pilaMax: 0, pelos: 0, rachaMax: 0, t: 0, puntos: 0, mejoras: 0, rescatados: 0 } });
     META.retos.forEach(r => { r.hecho = false; });
     Object.assign(S.k, { x: W / 2, y: lerp(L.area.y0, L.area.y1, .5), dir: 1, paso: 0, inv: 0, incl: 0, vx: 0, vy: 0 });
-    // Primer engranaje a la vista, hacia el lado contrario de la forja.
+    // Primer engranaje a la vista, hacia el lado contrario del taller.
     ponerEngranaje(L.vertical ? { x: W / 2 + 120, y: S.k.y - 90 } : { x: S.k.x + 170, y: S.k.y - 40 });
   }
   function ponerEngranaje(p, v) {
@@ -252,7 +255,7 @@
   function sitioLibre(lejos) {
     for (let n = 0; n < 40; n++) {
       const p = { x: lerp(L.area.x0 + 40, L.area.x1 - 40, rnd()), y: lerp(L.area.y0 + 30, L.area.y1 - 30, rnd()) };
-      if (dist(p, L.forja) < 150) continue;
+      if (dist(p, L.taller) < 150 || dist(p, L.ayudante) < 90) continue;
       if (dist(p, S.k) < (lejos || C.engranajes.distanciaMinimaAKinzo)) continue;
       if (S.vapores.some(v => dist(p, v.p) < C.vapor.radio + 20)) continue;
       return p;
@@ -371,13 +374,12 @@
     const n = S.pila, mr = multRacha(), pts = Math.round(C.puntos.porEngranaje * n * n * mr * S.multRango);
     S.puntos += pts; S.entregados += n; S.entregas++; S.golpes = 0; S.pila = 0;
     S.racha++; S.st.rachaMax = Math.max(S.st.rachaMax, S.racha); S.st.pilaMax = Math.max(S.st.pilaMax, n);
-    S.calor = Math.min(C.forja.calorMaximo, S.calor + (n * C.forja.calorPorEngranaje + n * n * C.forja.calorBonoPorPila * .5) * (1 + .3 * S.m.brasas));
     S.destello = 1; SFX.entregar(n); vibrar(n >= 5 ? [20, 40, 30] : 18);
     const extra = [n > 1 ? `×${n}` : '', mr > 1 ? `racha ×${mr}` : ''].filter(Boolean).join(' · ');
-    texto(L.forja.x, L.forja.y - 90, `+${pts}`, '#ffd08a', extra);
+    texto(L.taller.x, L.taller.y - 110, `+${pts}`, '#ffd08a', extra);
     if (!S.batido && S.record > 0 && S.puntos > S.record) { S.batido = true; S.banner = { s: '¡NUEVO RÉCORD!', t: 0 }; SFX.record(); vibrar([40, 60, 40, 60, 80]); }
     if (S.nivel < C.mejoras.umbrales.length && S.puntos >= C.mejoras.umbrales[S.nivel]) S.pendiente = true;
-    for (let i = 0; i < 14 + n * 4; i++) { const a = rnd() * TAU, v = 80 + rnd() * 220; S.parts.push({ x: L.forja.x, y: L.forja.y - 20, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, vida: .6 + rnd() * .5, t: 0, tipo: 'brasa' }); }
+    for (let i = 0; i < 14 + n * 4; i++) { const a = rnd() * TAU, v = 80 + rnd() * 220; S.parts.push({ x: L.taller.x, y: L.taller.y - 74, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, vida: .6 + rnd() * .5, t: 0, tipo: i % 3 ? 'brasa' : 'verdin' }); }
   }
   function texto(x, y, s, col, extra = '') {
     // Si hay otro texto reciente cerca, este sube para no solaparse.
@@ -404,7 +406,7 @@
       const tecla = document.createElement('kbd'); tecla.textContent = i + 1;
       b.append(tecla, tit, d, niv); b.addEventListener('click', () => elegirMejora(i)); cont.append(b);
     });
-    $('#nivelTxt').textContent = `Nivel de forja ${S.nivel}`;
+    $('#nivelTxt').textContent = `Nivel de taller ${S.nivel}`;
     mostrar('mejora');
   }
   function elegirMejora(i) {
@@ -431,7 +433,7 @@
       ul.append(li);
     }
   }
-  const textoRango = () => { const r = Math.min(META.rango, C.rango.maximo); return `Rango de forjador ${META.rango} · puntos ×${(1 + r * C.rango.bonoPorNivel).toFixed(1)}`; };
+  const textoRango = () => { const r = Math.min(META.rango, C.rango.maximo); return `Rango de mecánico ${META.rango} · puntos ×${(1 + r * C.rango.bonoPorNivel).toFixed(1)}`; };
   function terminar(motivo) {
     if (S.modo !== 'juego') return;
     S.modo = 'fin'; S.motivo = motivo; joy.id = null;
@@ -439,10 +441,10 @@
     const prev = S.record, nuevo = S.puntos > prev;
     if (nuevo) almacen.set('kinzo-record', String(S.puntos));
     SFX.fin(motivo === 'tiempo'); vibrar(motivo === 'tiempo' ? [30, 50, 30] : 120);
-    const tit = { tiempo: '¡La forja aguantó!', frio: 'La forja se enfrió', golpes: 'Demasiado vapor' }[motivo];
-    $('#t3').textContent = tit;
-    $('#motivo').textContent = { tiempo: 'Tres minutos con la forja encendida.', frio: 'Lleva engranajes antes de que se apague.', golpes: `${golpesMax()} golpes seguidos sin entregar.` }[motivo];
+    $('#t3').textContent = { tiempo: '¡Jornada completa!', golpes: 'Demasiado vapor' }[motivo];
+    $('#motivo').textContent = { tiempo: 'El Taller de Pikra cierra por hoy.', golpes: `${golpesMax()} golpes seguidos sin entregar.` }[motivo];
     $('#puntosFin').textContent = S.puntos;
+    $('#datosFin').textContent = S.entregas ? `${S.entregados} engranajes en ${S.entregas} ${S.entregas === 1 ? 'viaje' : 'viajes'} · pila mayor ${S.st.pilaMax}` : 'Ninguna entrega esta vez';
     // «Te faltaron X»: la distancia al récord es lo que pide otra partida.
     $('#recordFin').textContent = nuevo ? (prev ? `¡Nuevo récord! (antes ${prev})` : '¡Primer récord!') : `Te faltaron ${prev - S.puntos} para tu récord (${prev})`;
     // Cobrar retos cumplidos: suben el rango y se cambian por otros nuevos.
@@ -500,16 +502,13 @@
     } else if (S.t >= S.sigEngr && S.engranajes.length < C.engranajes.enSueloMaximo[tr]) {
       ponerEngranaje(sitioLibre()); S.sigEngr = S.t + C.engranajes.cadaAparicion;
     }
-    // Entrega en la forja.
-    if (S.pila > 0 && dist(k, L.forja) < C.forja.radioEntrega + r) entregar();
-    // La forja se enfría.
-    S.calor -= C.forja.enfriamiento[tr] * Math.pow(.8, S.m.fuelle) * dt;
-    S.destello = Math.max(0, S.destello - dt * 1.6);
-    if (S.calor <= 0) { S.calor = 0; terminar('frio'); return; }
+    // Entrega en el banco del Taller de Pikra.
+    if (S.pila > 0 && dist(k, L.taller) < radioEntrega() + r) entregar();
+    S.destello = Math.max(0, S.destello - dt * 1.1);
     // Vapor.
     if (!S.vaporOn && (S.entregados + S.pila >= C.vapor.primeroTrasEntregados || S.t >= C.vapor.primeroComoTarde)) { S.vaporOn = true; S.sigVapor = S.t + .6; S.primerVapor = true; }
     if (S.vaporOn && S.t >= S.sigVapor) {
-      const libres = L.rejillas.filter(p => !S.vapores.some(v => v.p === p) && dist(p, L.forja) > 90);
+      const libres = L.rejillas.filter(p => !S.vapores.some(v => v.p === p) && dist(p, L.taller) > 90 && dist(p, L.ayudante) > 70);
       if (libres.length) {
         // A menudo, la rejilla más cercana a donde va Kinzo (obliga a leer el aviso).
         const objetivo = { x: k.x + k.vx * .6, y: k.y + k.vy * .6 };
@@ -576,8 +575,8 @@
       if (Math.abs(ra.vx) > 10) ra.dir = Math.sign(ra.vx);
       if (ra.modo !== 'huye') {
         ra.y = clamp(ra.y, L.area.y0 + 10, L.area.y1 - 6);
-        const df = dist(ra, L.forja);
-        if (df < R.distanciaForja) { const a2 = Math.atan2(ra.y - L.forja.y, ra.x - L.forja.x); ra.x = L.forja.x + Math.cos(a2) * R.distanciaForja; ra.y = L.forja.y + Math.sin(a2) * R.distanciaForja; }
+        const df = dist(ra, L.taller);
+        if (df < R.distanciaTaller) { const a2 = Math.atan2(ra.y - L.taller.y, ra.x - L.taller.x); ra.x = L.taller.x + Math.cos(a2) * R.distanciaTaller; ra.y = L.taller.y + Math.sin(a2) * R.distanciaTaller; }
       }
       const toca = Math.hypot(ra.x - k.x, ra.y - (k.y - 6)) < R.radio + r;
       if (toca && ra.modo !== 'huye' && S.pila > 0 && k.inv <= 0) {
@@ -596,12 +595,12 @@
       }
     }
     // Partículas y textos.
-    for (let i = S.parts.length - 1; i >= 0; i--) { const p = S.parts[i]; p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.tipo === 'brasa' || p.tipo === 'cobre') p.vy += 420 * dt; else { p.vx *= .97; p.r += dt * 18; } if (p.t > p.vida) S.parts.splice(i, 1); }
+    for (let i = S.parts.length - 1; i >= 0; i--) { const p = S.parts[i]; p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.tipo === 'brasa' || p.tipo === 'cobre') p.vy += 420 * dt; else if (p.tipo === 'verdin') p.vy += 300 * dt; else { p.vx *= .97; p.r += dt * 18; } if (p.t > p.vida) S.parts.splice(i, 1); }
     for (let i = S.textos.length - 1; i >= 0; i--) { const t = S.textos[i]; t.t += dt; t.y -= dt * 40; if (t.t > 1.2) S.textos.splice(i, 1); }
     S.temblor = Math.max(0, S.temblor - dt);
     if (S.banner) { S.banner.t += dt; if (S.banner.t > 2.2) S.banner = null; }
     comprobarRetos();
-    if (S.t >= C.partida.duracion) { terminar('tiempo'); return; }
+    if (S.t >= duracion()) { terminar('tiempo'); return; }
     if (S.pendiente && S.modo === 'juego') abrirMejoras();
   }
 
@@ -614,18 +613,8 @@
     ctx.setTransform(dpr * esc, 0, 0, dpr * esc, dpr * (offX + sh * esc), dpr * offY);
     if (fondo) ctx.drawImage(fondo, 0, 0, W, H);
     const fl = .85 + Math.sin(ahora / 130) * .05 + Math.sin(ahora / 47) * .03;
-    // Forja: brillo según el calor.
-    const kc = S.calor / C.forja.calorMaximo;
-    halo(ctx, L.forja.x, L.forja.y, 120 + 60 * kc, `rgba(255,${Math.round(90 + 60 * kc)},30,${(.18 + .4 * kc + S.destello * .3) * fl})`);
-    if (S.modo === 'juego' && S.pila > 0) { ctx.strokeStyle = `rgba(255,190,90,${.35 + .25 * Math.sin(ahora / 160)})`; ctx.setLineDash([8, 10]); ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(L.forja.x, L.forja.y + 8, C.forja.radioEntrega + 6, (C.forja.radioEntrega + 6) * .6, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
-    if (listo(IMG.taller)) { const tw = 150, th = tw * IMG.taller.naturalHeight / IMG.taller.naturalWidth; ctx.globalAlpha = .9; ctx.drawImage(IMG.taller, L.forja.x - tw / 2 - (L.vertical ? 0 : 6), L.forja.y - th - 18, tw, th); ctx.globalAlpha = 1; }
-    if (IMG.stone.complete && IMG.stone.naturalWidth) {
-      const w = 104, h = w * IMG.stone.naturalHeight / IMG.stone.naturalWidth;
-      ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(L.forja.x, L.forja.y + h * .32, w * .5, w * .16, 0, 0, TAU); ctx.fill();
-      ctx.globalAlpha = .55 + .45 * kc; ctx.drawImage(IMG.stone, L.forja.x - w / 2, L.forja.y - h * .62, w, h); ctx.globalAlpha = 1;
-      if (S.destello > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = S.destello * .7; ctx.drawImage(IMG.stone, L.forja.x - w / 2, L.forja.y - h * .62, w, h); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; }
-      barraCalor(L.forja.x, L.forja.y - h * .62 - 14, 90);
-    }
+    // Zona de entrega del taller: aro discontinuo cuando llevas engranajes.
+    if (S.modo === 'juego' && S.pila > 0) { const re = radioEntrega() + 6; ctx.strokeStyle = `rgba(63,224,200,${.35 + .25 * Math.sin(ahora / 160)})`; ctx.setLineDash([8, 10]); ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(L.taller.x, L.taller.y + 4, re, re * .6, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
     // Vapor: aviso (silbido, rejilla que brilla y círculo que se cierra) y chorro.
     for (const v of S.vapores) {
       const R = C.vapor.radio;
@@ -647,6 +636,8 @@
     // Engranajes del suelo (ordenados con Kinzo por profundidad).
     const cosas = S.engranajes.map(g => ({ y: g.y, f: () => engranajeSuelo(g, ahora) }));
     cosas.push({ y: S.k.y, f: () => kinzo(S.k, ahora) });
+    cosas.push({ y: L.taller.y, f: () => taller(L.taller.x, L.taller.y, ahora, fl) });
+    cosas.push({ y: L.ayudante.y, f: () => ayudante(ahora) });
     for (const ra of S.ratas) cosas.push({ y: ra.y, f: () => rata(ra, ahora) });
     cosas.sort((a, b) => a.y - b.y).forEach(c => c.f());
     // Vapor (partículas) y chispas.
@@ -659,6 +650,7 @@
       const k = 1 - p.t / p.vida;
       if (p.tipo === 'brasa') { ctx.fillStyle = `rgba(255,${140 + Math.round(80 * k)},40,${k})`; ctx.fillRect(p.x - 2, p.y - 2, 4, 4); }
       if (p.tipo === 'cobre') { ctx.fillStyle = `rgba(230,150,90,${k})`; ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3); }
+      if (p.tipo === 'verdin') { ctx.fillStyle = `rgba(80,230,205,${k})`; ctx.fillRect(p.x - 2, p.y - 2, 4, 4); }
     }
     for (const c of S.chispas) {
       if (!c.viva) {
@@ -673,9 +665,9 @@
       ctx.fillStyle = '#fff6d0'; ctx.beginPath(); ctx.moveTo(c.x + Math.cos(c.a) * 12, c.y + Math.sin(c.a) * 12); ctx.lineTo(c.x + Math.cos(c.a + 2.4) * 7, c.y + Math.sin(c.a + 2.4) * 7); ctx.lineTo(c.x + Math.cos(c.a - 2.4) * 7, c.y + Math.sin(c.a - 2.4) * 7); ctx.closePath(); ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
-    // Indicador sin texto para el primer minuto: flecha sobre el engranaje o la forja.
+    // Indicador sin texto para el primer minuto: flecha sobre el engranaje o el taller.
     if (S.modo === 'juego' && S.entregas < 2) {
-      const obj = S.pila > 0 ? { x: L.forja.x, y: L.forja.y - 110 } : S.engranajes[0] ? { x: S.engranajes[0].x, y: S.engranajes[0].y - 34 } : null;
+      const obj = S.pila > 0 ? { x: L.taller.x, y: L.taller.y - 100 } : S.engranajes[0] ? { x: S.engranajes[0].x, y: S.engranajes[0].y - 34 } : null;
       if (obj) flecha(obj.x, obj.y + Math.sin(ahora / 180) * 6);
     }
     // Textos flotantes.
@@ -700,11 +692,35 @@
       ctx.fillStyle = 'rgba(255,170,80,.45)'; ctx.beginPath(); ctx.arc(joy.ox + joy.dx * 56, joy.oy + joy.dy * 56, 22, 0, TAU); ctx.fill();
     }
   }
-  function barraCalor(x, y, w) {
-    const k = S.calor / C.forja.calorMaximo;
-    ctx.fillStyle = 'rgba(20,10,4,.85)'; redondo(ctx, x - w / 2 - 2, y - 2, w + 4, 12, 6); ctx.fill();
-    const gr = ctx.createLinearGradient(x - w / 2, 0, x + w / 2, 0); gr.addColorStop(0, '#7a2a0a'); gr.addColorStop(.5, '#ff7a1a'); gr.addColorStop(1, '#ffe08a');
-    ctx.fillStyle = k < .25 ? '#6a8aa0' : gr; redondo(ctx, x - w / 2, y, Math.max(6, w * k), 8, 4); ctx.fill();
+  // Banco del Taller de Pikra: mesa de madera, tolva de cobre con verdín, rótulo y engranaje que gira más rápido al entregar.
+  function taller(x, y, ahora, fl) {
+    const d = S.destello;
+    halo(ctx, x, y - 30, 110 + d * 60, `rgba(63,224,200,${(.12 + d * .35) * fl})`);
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(x, y + 10, 64, 16, 0, 0, TAU); ctx.fill();
+    // Patas, tablero y travesaño.
+    ctx.fillStyle = '#2e1b0e'; ctx.fillRect(x - 50, y - 26, 8, 36); ctx.fillRect(x + 42, y - 26, 8, 36);
+    ctx.fillStyle = '#6b4325'; redondo(ctx, x - 58, y - 34, 116, 14, 4); ctx.fill();
+    ctx.fillStyle = '#8a5a32'; ctx.fillRect(x - 56, y - 34, 112, 4);
+    ctx.fillStyle = '#3a2414'; ctx.fillRect(x - 46, y - 4, 92, 5);
+    // Herramientas sobre la mesa: llave inglesa y tornillos.
+    ctx.save(); ctx.translate(x - 40, y - 37); ctx.rotate(-.2); ctx.fillStyle = '#9aa3a0'; ctx.fillRect(0, -2, 18, 3.5); ctx.beginPath(); ctx.arc(19, -.3, 3.6, 0, TAU); ctx.fill(); ctx.restore();
+    ctx.fillStyle = '#c8a060'; for (const tx of [22, 28, 33]) { ctx.beginPath(); ctx.arc(x + tx, y - 36, 1.8, 0, TAU); ctx.fill(); }
+    // Tolva de cobre (aquí caen los engranajes).
+    ctx.fillStyle = '#9a5428'; ctx.beginPath(); ctx.moveTo(x - 30, y - 74); ctx.lineTo(x + 30, y - 74); ctx.lineTo(x + 14, y - 36); ctx.lineTo(x - 14, y - 36); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#c8713c'; ctx.beginPath(); ctx.moveTo(x - 30, y - 74); ctx.lineTo(x - 4, y - 74); ctx.lineTo(x - 6, y - 36); ctx.lineTo(x - 14, y - 36); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#5a2f14'; ctx.beginPath(); ctx.ellipse(x, y - 74, 30, 7, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#1a0f08'; ctx.beginPath(); ctx.ellipse(x, y - 74, 24, 4.5, 0, 0, TAU); ctx.fill();
+    if (d > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = `rgba(255,200,120,${d * .6})`; ctx.beginPath(); ctx.ellipse(x, y - 74, 24, 4.5, 0, 0, TAU); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
+    ctx.fillStyle = 'rgba(63,181,163,.6)'; ctx.fillRect(x + 8, y - 66, 10, 3); ctx.fillRect(x - 20, y - 56, 6, 3);
+    // Engranaje lateral.
+    ctx.save(); ctx.translate(x + 40, y - 52); ctx.rotate(ahora / (900 - d * 700));
+    engranajeForma(ctx, 0, 0, 15, 8, '#3fb5a3', '#24170e'); ctx.restore();
+    // Rótulo bajo el banco.
+    ctx.save(); ctx.font = '700 13px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const tw = ctx.measureText('Taller de Pikra').width + 34;
+    ctx.fillStyle = '#2b190d'; redondo(ctx, x - tw / 2, y + 16, tw, 22, 5); ctx.fill(); ctx.strokeStyle = '#3fb5a3'; ctx.lineWidth = 1.5; ctx.stroke();
+    engranajeForma(ctx, x - tw / 2 + 13, y + 27, 6.5, 8, '#3fb5a3', '#2b190d');
+    ctx.fillStyle = '#f2d9b0'; ctx.fillText('Taller de Pikra', x + 8, y + 27); ctx.restore();
   }
   function engranajeSuelo(g, ahora) {
     const s = 34 * (g.quieto > 0 ? 1 : .9 + .1 * g.nace);
@@ -749,15 +765,28 @@
       }
     }
   }
-  // Personajes con sprite renderizado de su modelo 3D (Pikra, Tic); Kinzo, dibujado en código.
+  // Dibuja el fotograma i de una hoja con los pies en (0, 0) y el modelo midiendo «alto» unidades.
+  function dibujarHoja(id, i, alto) {
+    const H = C.hojas[id], s = alto / H.unidad;
+    ctx.drawImage(HOJA[id], (i % H.cols) * H.fw, Math.floor(i / H.cols) * H.fh, H.fw, H.fh, -H.fw / 2 * s, -H.pie * s, H.fw * s, H.fh * s);
+  }
+  const fotogramaPaseo = (mueve, ph) => mueve ? Math.floor((((ph / TAU) % 1) + 1) % 1 * C.hojas.kinzoPaseo.n) : C.hojas.kinzoPaseo.quieto;
+  // Personajes: Kinzo camina con 16 fotogramas de su modelo 3D; Pikra y Tic son una imagen de su modelo que se balancea.
+  // Si una imagen no ha cargado, se usa su versión dibujada en código.
   function cuerpo(id, mueve, ph) {
     const P = C.personajes[id], im = SPRITE[id];
-    if (!P?.sprite) return cuerpoKinzo(mueve, ph);
+    if (P?.hoja && listo(HOJA[P.hoja])) {
+      if (P.hoja === 'kinzoPaseo') return dibujarHoja('kinzoPaseo', fotogramaPaseo(mueve, ph), P.alto);
+      ctx.save(); ctx.rotate(mueve ? Math.sin(ph) * .07 : 0); ctx.scale(1, mueve ? 1 - Math.abs(Math.cos(ph)) * .04 : 1);
+      dibujarHoja(P.hoja, P.cuadro, P.alto); ctx.restore(); return;
+    }
+    if (!P?.sprite) return id === 'pikra' ? cuerpoPikra(mueve, ph) : cuerpoKinzo(mueve, ph);
     if (!listo(im)) return id === 'pikra' ? cuerpoPikra(mueve, ph) : engranajeForma(ctx, 0, -18, 18, 8, '#b8693a', '#24170e');
     const h = P.alto, w = h * im.naturalWidth / im.naturalHeight;
     ctx.save(); ctx.rotate(mueve ? Math.sin(ph) * .07 : 0); ctx.scale(1, mueve ? 1 - Math.abs(Math.cos(ph)) * .04 : 1);
     ctx.drawImage(im, -w / 2, -h, w, h); ctx.restore();
   }
+  // Kinzo dibujado en código: goblin verde, sombrero de seta roja con motas, chaqueta roja, pantalón oscuro, sandalias.
   function cuerpoKinzo(mueve, ph) {
     const piernaA = mueve ? Math.sin(ph) * 5 : 0;
     // Sandalias y piernas.
@@ -795,6 +824,7 @@
     ctx.fillStyle = '#f3ead6';
     for (const [mx, my, mr] of [[-11, -55, 2.6], [-3, -62, 2.2], [6, -58, 3], [13, -53, 2], [-15, -52, 1.6], [1, -54, 1.8]]) { ctx.beginPath(); ctx.ellipse(mx, my, mr, mr * .8, 0, 0, TAU); ctx.fill(); }
   }
+  // Respaldos dibujados en código (si no carga su imagen).
   // Pikra dibujado en código (de su ficha): goblin verde claro, gorra ocre, flequillo, túnica verde agua, mandil de cuero y llave inglesa.
   function cuerpoPikra(mueve, ph) {
     const pa = mueve ? Math.sin(ph) * 5 : 0;
@@ -832,9 +862,28 @@
     ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.beginPath(); ctx.ellipse(-4, -57, 6, 2.6, -.3, 0, TAU); ctx.fill();
     ctx.fillStyle = '#8a5a2a'; ctx.beginPath(); ctx.arc(0, -60.5, 2.2, 0, TAU); ctx.fill();
   }
-  // Kinzo dibujado en código: goblin verde, sombrero de seta roja con motas, chaqueta roja, pantalón oscuro, sandalias.
+  // Quien atiende el banco: Pikra (gira hacia el jugador y saluda al recibir engranajes); si juegas con Pikra, Kinzo.
+  function ayudante(ahora) {
+    const p = L.ayudante, dx = S.k.x - p.x, dy = S.k.y - p.y, saluda = S.destello > .05;
+    const salto = saluda ? Math.abs(Math.sin((1 - S.destello) * Math.PI * 3)) * 6 * S.destello : 0, resp = 1 + Math.sin(ahora / 700) * .012;
+    ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.beginPath(); ctx.ellipse(p.x, p.y + 2, 20, 7, 0, 0, TAU); ctx.fill();
+    ctx.save(); ctx.translate(p.x, p.y - salto);
+    if (S.pj === 'pikra') {
+      if (listo(HOJA.kinzoPaseo)) { ctx.scale(dx < 0 ? -1 : 1, resp); dibujarHoja('kinzoPaseo', C.hojas.kinzoPaseo.quieto, C.personajes.kinzo.alto * 1.12); }
+      else { ctx.scale(1.12, 1.12); cuerpoKinzo(false, 0); }
+    } else if (listo(HOJA.pikra)) {
+      // Ángulo hacia el jugador en pantalla → el giro horneado más cercano (de −50° a 50°).
+      const H = C.hojas.pikra, ang = clamp(Math.atan2(dx, Math.max(40, Math.abs(dy) + 40)) * 180 / Math.PI, -50, 50);
+      let i = 0; H.giros.forEach((g, j) => { if (Math.abs(g - ang) < Math.abs(H.giros[i] - ang)) i = j; });
+      ctx.scale(1, resp); dibujarHoja('pikra', saluda ? i + H.giros.length : i, C.personajes.pikra.alto * 1.12);
+    } else { ctx.scale(1.12, 1.12); cuerpoPikra(false, 0); }
+    ctx.restore();
+  }
+  // El personaje del jugador, con su sombra, el parpadeo tras un golpe y la pila encima.
   function kinzo(k, ahora) {
-    const r = radioK(), mueve = Math.hypot(k.vx, k.vy) > 20, ph = k.paso, bob = mueve ? Math.abs(Math.sin(ph)) * 3 : Math.sin(ahora / 500) * 1;
+    const r = radioK(), mueve = Math.hypot(k.vx, k.vy) > 20, ph = k.paso;
+    const anda3d = mueve && C.personajes[S.pj]?.hoja === 'kinzoPaseo' && listo(HOJA.kinzoPaseo); // el paseo 3D ya sube y baja
+    const bob = anda3d ? 0 : mueve ? Math.abs(Math.sin(ph)) * 3 : Math.sin(ahora / 500) * 1;
     ctx.fillStyle = 'rgba(0,0,0,.42)'; ctx.beginPath(); ctx.ellipse(k.x, k.y + 2, r, r * .38, 0, 0, TAU); ctx.fill();
     if (k.inv > 0 && Math.floor(ahora / 80) % 2) ctx.globalAlpha = .45;
     ctx.save(); ctx.translate(k.x, k.y - bob); ctx.scale(k.dir * 1.15, 1.15); ctx.rotate(k.incl * .08 * k.dir);
@@ -856,48 +905,57 @@
     ctx.globalAlpha = 1;
   }
 
-  // HUD (en píxeles de pantalla, nítido en cualquier móvil).
+  // HUD (en píxeles de pantalla, nítido en cualquier móvil): panel de puntos, récord y golpes a la izquierda,
+  // reloj de la jornada arriba en el centro. Los botones de sonido y pausa (HTML) quedan a la derecha.
   function hud() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const pad = 12, s = Math.min(1.15, Math.max(.8, VW / 900));
-    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-    ctx.font = `900 ${Math.round(30 * s)}px "Trebuchet MS", sans-serif`; ctx.lineWidth = 5; ctx.strokeStyle = '#1a0a02'; ctx.fillStyle = '#ffd08a';
-    ctx.strokeText(String(S.puntos), pad, pad); ctx.fillText(String(S.puntos), pad, pad);
-    const rest = Math.max(0, Math.ceil(C.partida.duracion - S.t)), mm = Math.floor(rest / 60), ss = String(rest % 60).padStart(2, '0');
-    ctx.font = `700 ${Math.round(18 * s)}px "Trebuchet MS", sans-serif`; ctx.fillStyle = rest <= 20 ? '#ff9f6a' : '#f2d9b0';
-    ctx.strokeText(`${mm}:${ss}`, pad, pad + 36 * s); ctx.fillText(`${mm}:${ss}`, pad, pad + 36 * s);
+    const s = Math.min(1.12, Math.max(.8, VW / 900)), top = Math.max(10, safeTop), izq = Math.max(10, safeLeft), F = '"Trebuchet MS", sans-serif';
+    // Panel de puntos.
+    const conRec = S.record > 0, pw = 150 * s, ph = (conRec ? 96 : 80) * s;
+    ctx.fillStyle = 'rgba(22,12,6,.82)'; redondo(ctx, izq, top, pw, ph, 14 * s); ctx.fill();
+    ctx.strokeStyle = 'rgba(200,113,60,.7)'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.font = `700 ${Math.round(12 * s)}px ${F}`; ctx.fillStyle = '#c9ab86'; ctx.fillText('Puntos', izq + 14 * s, top + 19 * s);
+    ctx.font = `900 ${Math.round(28 * s)}px ${F}`; ctx.fillStyle = '#ffd08a'; ctx.fillText(String(S.puntos), izq + 14 * s, top + 47 * s);
     // Récord siempre a la vista (o cuánto lo superas).
-    if (S.record > 0) {
-      const tw = ctx.measureText(`${mm}:${ss}`).width, rx = pad + tw + 14;
-      ctx.font = `700 ${Math.round(14 * s)}px "Trebuchet MS", sans-serif`;
-      const rt = S.batido ? `récord superado +${S.puntos - S.record}` : `récord ${S.record}`;
-      ctx.fillStyle = S.batido ? '#3fe0c8' : '#b89a78'; ctx.lineWidth = 4;
-      ctx.strokeText(rt, rx, pad + 39 * s); ctx.fillText(rt, rx, pad + 39 * s);
+    if (conRec) {
+      ctx.font = `700 ${Math.round(12 * s)}px ${F}`; ctx.fillStyle = S.batido ? '#3fe0c8' : '#b89a78';
+      ctx.fillText(S.batido ? `récord superado +${S.puntos - S.record}` : `récord ${S.record}`, izq + 14 * s, top + 64 * s);
     }
-    // Calor de la forja (barra superior con llama).
-    const libre = VW - 100 - 132, bw = Math.max(90, Math.min(260, libre)), bx = VW < 640 ? 100 + (libre - bw) / 2 : (VW - bw) / 2, by = pad + 6, k = S.calor / C.forja.calorMaximo;
-    ctx.fillStyle = 'rgba(20,10,4,.8)'; redondo(ctx, bx - 30, by - 6, bw + 38, 26, 13); ctx.fill();
-    ctx.fillStyle = k < .25 ? '#8fb3c8' : '#ff8a2b'; ctx.beginPath(); ctx.moveTo(bx - 16, by + 14); ctx.quadraticCurveTo(bx - 26, by + 4, bx - 16, by - 3); ctx.quadraticCurveTo(bx - 14, by + 4, bx - 10, by + 2); ctx.quadraticCurveTo(bx - 6, by + 10, bx - 16, by + 14); ctx.fill();
-    ctx.fillStyle = '#2a1608'; redondo(ctx, bx, by, bw, 14, 7); ctx.fill();
-    const gr = ctx.createLinearGradient(bx, 0, bx + bw, 0); gr.addColorStop(0, '#7a2a0a'); gr.addColorStop(.6, '#ff7a1a'); gr.addColorStop(1, '#ffe08a');
-    ctx.fillStyle = k < .25 && Math.floor(performance.now() / 250) % 2 ? '#6a8aa0' : gr; redondo(ctx, bx, by, Math.max(8, bw * k), 14, 7); ctx.fill();
     // Golpes que quedan (tuercas): se apagan con cada golpe sin entregar.
-    const gm = golpesMax(), left = gm - S.golpes, ty = pad + 64 * s;
+    const gm = golpesMax(), left = gm - S.golpes, ny = top + ph - 16 * s;
     for (let i = 0; i < gm; i++) {
-      const x = pad + 12 + i * 26, y = ty + 10, on = i < left;
-      ctx.beginPath(); for (let j = 0; j < 6; j++) { const a = j / 6 * TAU; ctx.lineTo(x + Math.cos(a) * 10, y + Math.sin(a) * 10); } ctx.closePath();
-      ctx.fillStyle = on ? '#3fb5a3' : '#3a2a22'; ctx.fill(); ctx.strokeStyle = '#1a0a02'; ctx.lineWidth = 2; ctx.stroke();
-      ctx.beginPath(); ctx.arc(x, y, 3.5, 0, TAU); ctx.fillStyle = '#1a0a02'; ctx.fill();
+      const x = izq + 22 * s + i * 22 * s, on = i < left, r = 7.5 * s;
+      ctx.beginPath(); for (let j = 0; j < 6; j++) { const a = j / 6 * TAU; ctx.lineTo(x + Math.cos(a) * r, ny + Math.sin(a) * r); } ctx.closePath();
+      ctx.fillStyle = on ? '#3fb5a3' : '#3a2a22'; ctx.fill();
+      ctx.beginPath(); ctx.arc(x, ny, 2.6 * s, 0, TAU); ctx.fillStyle = '#160c06'; ctx.fill();
     }
     // Racha: multiplicador por entregas seguidas sin golpe (el siguiente que cobrarás).
     const mr = multRacha();
     if (mr > 1) {
-      ctx.font = `900 ${Math.round(18 * s)}px "Trebuchet MS", sans-serif`; ctx.lineWidth = 4; ctx.strokeStyle = '#1a0a02';
+      ctx.font = `900 ${Math.round(18 * s)}px ${F}`; ctx.lineWidth = 4; ctx.strokeStyle = '#1a0a02'; ctx.textBaseline = 'top';
       ctx.fillStyle = mr >= 2 ? '#ffb347' : '#3fe0c8';
       const pulso = 1 + .06 * Math.sin(performance.now() / 120);
-      ctx.save(); ctx.translate(pad, ty + 32); ctx.scale(pulso, pulso);
+      ctx.save(); ctx.translate(izq + 4, top + ph + 8 * s); ctx.scale(pulso, pulso);
       ctx.strokeText(`Racha ×${mr}`, 0, 0); ctx.fillText(`Racha ×${mr}`, 0, 0); ctx.restore();
+      ctx.textBaseline = 'alphabetic';
     }
+    // Reloj de la jornada: barra que se vacía con el tiempo y la cifra dentro.
+    const dur = duracion(), rest = Math.max(0, dur - S.t), seg = Math.ceil(rest), txt = `${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, '0')}`;
+    // Entre el panel y los botones si cabe; en pantallas estrechas, debajo de los botones de sonido y pausa.
+    const ini = izq + pw + 12, libre = VW - ini - 120, bh = 30 * s, estrecho = libre < 110;
+    const bw = estrecho ? Math.min(220, VW - ini - 10) : Math.min(300, libre);
+    const bx = estrecho ? VW - 10 - bw : Math.max(ini, (VW - bw) / 2), by = estrecho ? top + 54 : top + 4 * s, k = rest / dur, urge = seg <= 20;
+    ctx.fillStyle = 'rgba(22,12,6,.82)'; redondo(ctx, bx, by, bw, bh, bh / 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(200,113,60,.7)'; ctx.lineWidth = 1.5; ctx.stroke();
+    const gr = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+    if (urge) { gr.addColorStop(0, '#8a2a14'); gr.addColorStop(1, '#ff7a4a'); } else { gr.addColorStop(0, '#1f6e62'); gr.addColorStop(1, '#3fe0c8'); }
+    ctx.globalAlpha = urge && Math.floor(performance.now() / 300) % 2 ? .65 : 1;
+    ctx.fillStyle = gr; redondo(ctx, bx + 3, by + 3, Math.max(bh - 6, (bw - 6) * k), bh - 6, (bh - 6) / 2); ctx.fill(); ctx.globalAlpha = 1;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `800 ${Math.round(16 * s)}px ${F}`;
+    ctx.lineWidth = 4; ctx.strokeStyle = '#160c06'; ctx.fillStyle = '#fff3dc';
+    ctx.strokeText(txt, bx + bw / 2, by + bh / 2 + 1); ctx.fillText(txt, bx + bw / 2, by + bh / 2 + 1);
+    ctx.textBaseline = 'alphabetic';
     // Avisos grandes: nuevo récord, reto cumplido.
     if (S.banner) {
       const b = S.banner, a = Math.min(1, b.t * 5, (2.2 - b.t) * 3), sc = 1 + Math.max(0, .35 - b.t) * 1.5;
@@ -907,6 +965,11 @@
       if (b.sub) { ctx.font = `700 ${Math.round(18 * s)}px "Trebuchet MS", sans-serif`; ctx.lineWidth = 5; ctx.fillStyle = '#9ff3e4'; ctx.strokeText(b.sub, 0, 46 * s); ctx.fillText(b.sub, 0, 46 * s); }
       ctx.restore();
     }
+  }
+  let safeTop = 0, safeLeft = 0; // márgenes seguros del móvil (muesca), leídos de variables CSS
+  function leerSafe() {
+    const cs = getComputedStyle(document.documentElement);
+    safeTop = parseFloat(cs.getPropertyValue('--sat')) || 0; safeLeft = parseFloat(cs.getPropertyValue('--sal')) || 0;
   }
 
   // ---------- pantallas y bucle ----------
@@ -953,7 +1016,7 @@
         engranajeForma(g, 60, 70, 34, 8, '#3a2a22', '#1e1209');
         g.fillStyle = '#8a6a48'; g.font = '900 40px "Trebuchet MS", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', 60, 72);
       } else {
-        g.translate(60, 122); g.scale(1.75, 1.75);
+        const e = Math.min(1.75, 108 / (P.alto || 66)); g.translate(60, 124); g.scale(e, e);
         const prev = ctx, pjPrev = S.pj; ctx = g; S.pj = id;
         try { cuerpo(id, false, 0); } finally { ctx = prev; S.pj = pjPrev; }
       }
@@ -963,7 +1026,32 @@
     }
   }
   pintarPersonajes();
-  Object.values(SPRITE).forEach(im => im.addEventListener('load', () => { if (S.modo === 'titulo') pintarPersonajes(); }));
+  [...Object.values(SPRITE), HOJA.kinzoPaseo, HOJA.pikra].forEach(im => im.addEventListener('load', () => { if (S.modo === 'titulo') pintarPersonajes(); }));
+
+  // Portada: Kinzo da vueltas caminando (48 fotogramas horneados de su modelo 3D). Se gira arrastrando o con las flechas.
+  const visor = $('#visor'), V = { t: 0, arr: null, quieto: false };
+  try { V.quieto = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* sin matchMedia */ }
+  if (visor) {
+    visor.addEventListener('pointerdown', e => { V.arr = { x: e.clientX, t: V.t }; visor.setPointerCapture?.(e.pointerId); visor.classList.add('agarrado'); });
+    visor.addEventListener('pointermove', e => { if (V.arr) V.t = V.arr.t + (e.clientX - V.arr.x) * .12; });
+    const suelta = () => { V.arr = null; visor.classList.remove('agarrado'); };
+    visor.addEventListener('pointerup', suelta); visor.addEventListener('pointercancel', suelta);
+    visor.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') V.t -= 3; if (e.key === 'ArrowRight') V.t += 3; });
+  }
+  function pintarVisor(dt) {
+    if (!visor || S.modo !== 'titulo' || !listo(HOJA.kinzoGiro)) return;
+    const H = C.hojas.kinzoGiro, px = Math.min(devicePixelRatio || 1, 2), w = Math.round(visor.clientWidth * px), h = Math.round(visor.clientHeight * px);
+    if (!w || !h) return;
+    if (visor.width !== w || visor.height !== h) { visor.width = w; visor.height = h; }
+    if (!V.arr && !V.quieto) V.t += dt * 10; // 10 fotogramas por segundo: una vuelta cada 4,8 s
+    const i = ((Math.floor(V.t) % H.n) + H.n) % H.n, g = visor.getContext('2d');
+    const e = Math.min(h * .95 / H.fh, w / H.fw), pieY = h - (H.fh - H.pie) * e - h * .02;
+    g.clearRect(0, 0, w, h);
+    const sombra = g.createRadialGradient(w / 2, pieY, 0, w / 2, pieY, H.unidad * e * .32);
+    sombra.addColorStop(0, 'rgba(0,0,0,.55)'); sombra.addColorStop(1, 'rgba(0,0,0,0)');
+    g.save(); g.translate(w / 2, pieY); g.scale(1, .28); g.translate(-w / 2, -pieY); g.fillStyle = sombra; g.fillRect(0, pieY - H.unidad * e * .4, w, H.unidad * e * .8); g.restore();
+    g.drawImage(HOJA.kinzoGiro, (i % H.cols) * H.fw, Math.floor(i / H.cols) * H.fh, H.fw, H.fh, w / 2 - H.fw / 2 * e, pieY - H.pie * e, H.fw * e, H.fh * e);
+  }
   document.addEventListener('visibilitychange', () => { if (document.hidden && S.modo === 'juego') alternarPausa(); });
   addEventListener('resize', () => { if (S.modo === 'titulo') elegirMundo(); resize(); });
 
@@ -971,12 +1059,11 @@
   function bucle(ahora) {
     const dt = Math.min(.05, (ahora - ultimo) / 1000); ultimo = ahora;
     if (S.modo === 'juego') paso(dt);
-    dibujar(ahora);
+    dibujar(ahora); pintarVisor(dt);
     requestAnimationFrame(bucle);
   }
   elegirMundo(); resize();
   Object.assign(S.k, { x: W / 2, y: lerp(L.area.y0, L.area.y1, .5) });
-  S.calor = C.forja.calorInicial;
   recordTitulo();
   requestAnimationFrame(bucle);
 
@@ -988,13 +1075,13 @@
     ratas: () => S.ratas.map(r => ({ x: r.x, y: r.y, modo: r.modo, lleva: r.lleva })),
     autoMejoras: on => { autoElegir = !!on; },
     meta: () => JSON.parse(JSON.stringify(META)),
-    estado: () => ({ modo: S.modo, pj: S.pj, pilaMax: pilaMax(), mult: multTotal(), racha: S.racha, nivel: S.nivel, m: { ...S.m }, st: { ...S.st }, t: S.t, puntos: S.puntos, calor: S.calor, pila: S.pila, golpes: S.golpes, entregados: S.entregados, entregas: S.entregas,
-      motivo: S.motivo, k: { x: S.k.x, y: S.k.y }, forja: { ...L.forja }, engranajes: S.engranajes.map(g => ({ x: g.x, y: g.y, quieto: g.quieto })),
+    estado: () => ({ modo: S.modo, pj: S.pj, pilaMax: pilaMax(), mult: multTotal(), racha: S.racha, nivel: S.nivel, m: { ...S.m }, st: { ...S.st }, t: S.t, puntos: S.puntos, pila: S.pila, golpes: S.golpes, entregados: S.entregados, entregas: S.entregas,
+      motivo: S.motivo, k: { x: S.k.x, y: S.k.y }, taller: { ...L.taller }, radioEntrega: radioEntrega(), duracion: duracion(), engranajes: S.engranajes.map(g => ({ x: g.x, y: g.y, quieto: g.quieto })),
       vapores: S.vapores.length, chispas: S.chispas.length, radio: radioK(), velocidad: velK(), mundo: { W, H, vertical: L.vertical } }),
     avanzar: (seg, pasoDt = 1 / 60) => { for (let t = 0; t < seg && S.modo === 'juego'; t += pasoDt) paso(pasoDt); },
     poner: (x, y) => { S.k.x = x; S.k.y = y; },
     darPila: n => { S.pila = n; },
-    fijarCalor: v => { S.calor = v; },
+    listo: () => [...Object.values(HOJA), ...Object.values(SPRITE), IMG.gear].every(listo),
     listaVapores: () => S.vapores.map(v => ({ x: v.p.x, y: v.p.y, fase: v.fase }))
   };
 })();
