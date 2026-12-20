@@ -179,12 +179,61 @@
     engranajes: [], vapores: [], chispas: [], parts: [], textos: [], tutorial: 0, sigEngr: 0, sigVapor: 0, sigChispa: 0, vaporOn: false, temblor: 0, destello: 0 };
   const tercio = () => (S.t < C.partida.duracion / 3 ? 0 : S.t < C.partida.duracion * 2 / 3 ? 1 : 2);
   const radioK = () => C.kinzo.radio + C.kinzo.radioPorEngranaje * S.pila;
-  const velK = () => C.kinzo.velocidad * Math.max(C.kinzo.velocidadMinima, 1 - C.kinzo.frenoPorEngranaje * S.pila);
+  const velK = () => C.kinzo.velocidad * Math.max(C.kinzo.velocidadMinima, 1 - C.kinzo.frenoPorEngranaje * Math.pow(.72, S.m.botas) * S.pila);
+  const vibrar = p => { try { navigator.vibrate?.(p); } catch { /* sin vibración */ } };
+
+  // ---------- mejoras de la partida (1 de 3, estilo Vampire Survivors) ----------
+  const MEJORAS = {
+    iman:     { nombre: 'Imán de cobre',      max: 3, desc: n => `Recoges engranajes desde más lejos (nivel ${n})` },
+    botas:    { nombre: 'Sandalias ligeras',  max: 3, desc: () => 'La pila te frena menos' },
+    sombrero: { nombre: 'Sombrero ancho',     max: 2, desc: () => 'Caben 3 engranajes más en la pila' },
+    fuelle:   { nombre: 'Fuelle',             max: 3, desc: () => 'La forja se enfría más despacio' },
+    brasas:   { nombre: 'Brasas vivas',       max: 2, desc: () => 'Cada entrega calienta más la forja' },
+    tuerca:   { nombre: 'Tuerca de repuesto', max: 2, desc: () => 'Aguantas un golpe más sin entregar' },
+    oido:     { nombre: 'Oído fino',          max: 2, desc: () => 'El vapor avisa antes de salir' }
+  };
+  const modsVacios = () => Object.fromEntries(Object.keys(MEJORAS).map(k => [k, 0]));
+  S.m = modsVacios();
+  const pilaMax = () => C.kinzo.pilaMaxima + 3 * S.m.sombrero;
+  const golpesMax = () => C.golpes.maximosSinEntregar + S.m.tuerca;
+  const multRacha = () => C.racha.pasos[Math.min(S.racha, C.racha.pasos.length - 1)];
+  const multTotal = () => multRacha() * S.multRango;
+
+  // ---------- retos y rango (estilo Subway Surfers) ----------
+  const RETOS = {
+    pila:    { niveles: [4, 5, 6, 7, 8, 9, 10, 12], txt: n => `Entrega una pila de ${n}`, stat: 'pilaMax' },
+    pelos:   { niveles: [2, 3, 4, 5, 6, 8, 10],     txt: n => `Esquiva ${n} vapores por los pelos`, stat: 'pelos' },
+    racha:   { niveles: [3, 4, 5, 6, 8, 10],        txt: n => `Haz ${n} entregas seguidas sin golpe`, stat: 'rachaMax' },
+    aguanta: { niveles: [60, 90, 120, 150, 180],    txt: n => `Aguanta ${n} segundos`, stat: 't' },
+    puntos:  { niveles: [300, 800, 1500, 2500, 4000, 6000, 9000], txt: n => `Consigue ${n} puntos`, stat: 'puntos' },
+    mejoras: { niveles: [2, 3, 4, 5, 6, 7],         txt: n => `Elige ${n} mejoras en una partida`, stat: 'mejoras' }
+  };
+  function leerMeta() {
+    let m = null; try { m = JSON.parse(almacen.get('kinzo-meta') || 'null'); } catch { /* corrupto */ }
+    if (!m || !Array.isArray(m.retos)) m = { rango: 0, retos: [] };
+    m.retos = m.retos.filter(r => RETOS[r.tipo]);
+    while (m.retos.length < 3) m.retos.push(nuevoReto(m));
+    return m;
+  }
+  function nuevoReto(m) {
+    const usados = new Set(m.retos.map(r => r.tipo)), libres = Object.keys(RETOS).filter(t => !usados.has(t));
+    const tipo = libres[Math.floor(Math.random() * libres.length)], niv = RETOS[tipo].niveles;
+    const i = clamp(Math.floor(m.rango * .6) + Math.floor(Math.random() * 2), 0, niv.length - 1);
+    return { tipo, n: niv[i] };
+  }
+  const guardarMeta = m => almacen.set('kinzo-meta', JSON.stringify(m));
+  const textoReto = r => RETOS[r.tipo].txt(r.n);
+  let META = null; // se lee tras definir el almacén
 
   function nuevaPartida() {
     elegirMundo(); resize();
     Object.assign(S, { modo: 'juego', t: 0, puntos: 0, calor: C.forja.calorInicial, pila: 0, golpes: 0, entregados: 0, entregas: 0, motivo: '',
-      engranajes: [], vapores: [], chispas: [], parts: [], textos: [], tutorial: 3, sigEngr: 0, sigVapor: 0, sigChispa: C.chispas.empiezan, vaporOn: false, temblor: 0, destello: 0 });
+      engranajes: [], vapores: [], chispas: [], parts: [], textos: [], tutorial: 3, sigEngr: 0, sigVapor: 0, sigChispa: C.chispas.empiezan, vaporOn: false, temblor: 0, destello: 0,
+      m: modsVacios(), racha: 0, nivel: 0, pendiente: false, banner: null,
+      record: Number(almacen.get('kinzo-record') || 0), batido: false,
+      multRango: 1 + Math.min(META.rango, C.rango.maximo) * C.rango.bonoPorNivel,
+      st: { pilaMax: 0, pelos: 0, rachaMax: 0, t: 0, puntos: 0, mejoras: 0 } });
+    META.retos.forEach(r => { r.hecho = false; });
     Object.assign(S.k, { x: W / 2, y: lerp(L.area.y0, L.area.y1, .5), dir: 1, paso: 0, inv: 0, incl: 0, vx: 0, vy: 0 });
     // Primer engranaje a la vista, hacia el lado contrario de la forja.
     ponerEngranaje(L.vertical ? { x: W / 2 + 120, y: S.k.y - 90 } : { x: S.k.x + 170, y: S.k.y - 40 });
@@ -215,6 +264,9 @@
     if (k === ' ' && S.modo === 'juego') soltar();
     if ((k === 'p' || k === 'escape') && (S.modo === 'juego' || S.modo === 'pausa')) alternarPausa();
     if (k === 'enter' && S.modo === 'titulo') empezar();
+    if (S.modo === 'mejora' && ['1', '2', '3'].includes(k)) elegirMejora(Number(k) - 1);
+    // «Una más»: en la pantalla de fin, Enter o Espacio reinician al instante.
+    if ((k === 'enter' || k === ' ') && S.modo === 'fin' && !$('#fin').hidden) empezar();
   });
   addEventListener('keyup', e => teclas.delete(e.key.toLowerCase()));
   addEventListener('blur', () => teclas.clear());
@@ -278,13 +330,20 @@
     golpe: () => { tono(140, .25, 'square', .22, 60); ruido(.2, 'lowpass', 600, .2); },
     chispa: () => ruido(.25, 'bandpass', 3000, .14),
     soltar: () => { for (let i = 0; i < 4; i++) tono(900 + rnd() * 500, .06, 'triangle', .12, null, i * .05); },
-    fin: ok => (ok ? [523, 659, 784, 1046] : [392, 330, 262, 196]).forEach((f, i) => tono(f, .35, 'triangle', .22, null, i * .14))
+    fin: ok => (ok ? [523, 659, 784, 1046] : [392, 330, 262, 196]).forEach((f, i) => tono(f, .35, 'triangle', .22, null, i * .14)),
+    pelos: () => { tono(880, .08, 'sine', .18, 1400); tono(1400, .1, 'sine', .12, null, .06); },
+    nivel: () => [659, 784, 988, 1318].forEach((f, i) => tono(f, .22, 'triangle', .2, null, i * .06)),
+    record: () => [784, 988, 1175, 1568, 1976].forEach((f, i) => tono(f, .28, 'square', .1, null, i * .08)),
+    reto: () => { tono(1046, .15, 'triangle', .18); tono(1568, .3, 'triangle', .16, null, .1); }
   };
+  META = leerMeta(); guardarMeta(META);
 
   // ---------- reglas ----------
   function golpe(origen) {
     if (S.k.inv > 0) return;
-    S.k.inv = C.kinzo.invulnerable; S.golpes++; S.temblor = .35; SFX.golpe();
+    S.k.inv = C.kinzo.invulnerable; S.golpes++; S.temblor = .35; SFX.golpe(); vibrar(70);
+    if (S.racha >= 2) texto(S.k.x, S.k.y - 110, 'Racha perdida', '#c9a98a');
+    S.racha = 0;
     const n = Math.ceil(S.pila / 2);
     for (let i = 0; i < n; i++) {
       const a = Math.atan2(S.k.y - origen.y, S.k.x - origen.x) + (rnd() - .5) * 2.4, v = 160 + rnd() * 160;
@@ -292,7 +351,7 @@
     }
     S.pila -= n;
     if (n) texto(S.k.x, S.k.y - 80, `−${n}`, '#ff8f7a');
-    if (S.golpes >= C.golpes.maximosSinEntregar) terminar('golpes');
+    if (S.golpes >= golpesMax()) terminar('golpes');
   }
   function soltar() {
     if (S.modo !== 'juego' || !S.pila) return;
@@ -300,26 +359,90 @@
     S.pila = 0; SFX.soltar();
   }
   function entregar() {
-    const n = S.pila, pts = C.puntos.porEngranaje * n * n;
+    const n = S.pila, mr = multRacha(), pts = Math.round(C.puntos.porEngranaje * n * n * mr * S.multRango);
     S.puntos += pts; S.entregados += n; S.entregas++; S.golpes = 0; S.pila = 0;
-    S.calor = Math.min(C.forja.calorMaximo, S.calor + n * C.forja.calorPorEngranaje + n * n * C.forja.calorBonoPorPila * .5);
-    S.destello = 1; SFX.entregar(n);
-    texto(L.forja.x, L.forja.y - 90, `+${pts}`, '#ffd08a', n > 1 ? `×${n}` : '');
+    S.racha++; S.st.rachaMax = Math.max(S.st.rachaMax, S.racha); S.st.pilaMax = Math.max(S.st.pilaMax, n);
+    S.calor = Math.min(C.forja.calorMaximo, S.calor + (n * C.forja.calorPorEngranaje + n * n * C.forja.calorBonoPorPila * .5) * (1 + .3 * S.m.brasas));
+    S.destello = 1; SFX.entregar(n); vibrar(n >= 5 ? [20, 40, 30] : 18);
+    const extra = [n > 1 ? `×${n}` : '', mr > 1 ? `racha ×${mr}` : ''].filter(Boolean).join(' · ');
+    texto(L.forja.x, L.forja.y - 90, `+${pts}`, '#ffd08a', extra);
+    if (!S.batido && S.record > 0 && S.puntos > S.record) { S.batido = true; S.banner = { s: '¡NUEVO RÉCORD!', t: 0 }; SFX.record(); vibrar([40, 60, 40, 60, 80]); }
+    if (S.nivel < C.mejoras.umbrales.length && S.puntos >= C.mejoras.umbrales[S.nivel]) S.pendiente = true;
     for (let i = 0; i < 14 + n * 4; i++) { const a = rnd() * TAU, v = 80 + rnd() * 220; S.parts.push({ x: L.forja.x, y: L.forja.y - 20, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, vida: .6 + rnd() * .5, t: 0, tipo: 'brasa' }); }
   }
   function texto(x, y, s, col, extra = '') { S.textos.push({ x, y, s, col, extra, t: 0 }); }
+
+  // Mejoras: se ofrecen 3 al azar entre las que no están al máximo.
+  let ofertas = [], autoElegir = false;
+  function abrirMejoras() {
+    S.pendiente = false; S.nivel++;
+    const libres = Object.keys(MEJORAS).filter(k => S.m[k] < MEJORAS[k].max);
+    if (!libres.length) return;
+    ofertas = [];
+    while (ofertas.length < 3 && libres.length) ofertas.push(libres.splice(Math.floor(rnd() * libres.length), 1)[0]);
+    if (autoElegir) return elegirMejora(0);
+    S.modo = 'mejora'; joy.id = null; joy.dx = joy.dy = 0; teclas.clear(); SFX.nivel(); vibrar(30);
+    const cont = $('#cartas'); cont.textContent = '';
+    ofertas.forEach((k, i) => {
+      const M = MEJORAS[k], b = document.createElement('button'); b.type = 'button'; b.className = 'carta';
+      const tit = document.createElement('strong'); tit.textContent = M.nombre;
+      const d = document.createElement('span'); d.textContent = M.desc(S.m[k] + 1);
+      const niv = document.createElement('em'); niv.textContent = `${'●'.repeat(S.m[k] + 1)}${'○'.repeat(M.max - S.m[k] - 1)}`;
+      const tecla = document.createElement('kbd'); tecla.textContent = i + 1;
+      b.append(tecla, tit, d, niv); b.addEventListener('click', () => elegirMejora(i)); cont.append(b);
+    });
+    $('#nivelTxt').textContent = `Nivel de forja ${S.nivel}`;
+    mostrar('mejora');
+  }
+  function elegirMejora(i) {
+    const k = ofertas[i]; if (!k) return;
+    S.m[k]++; S.st.mejoras++; ofertas = [];
+    S.k.inv = Math.max(S.k.inv, C.mejoras.invulnerableAlVolver);
+    texto(S.k.x, S.k.y - 100, MEJORAS[k].nombre, '#3fe0c8');
+    if (S.modo === 'mejora') { S.modo = 'juego'; mostrar(null); ultimo = performance.now(); }
+  }
+  // Retos: se comprueban durante la partida y se cobran al terminar.
+  function comprobarRetos() {
+    S.st.t = S.t; S.st.puntos = S.puntos;
+    for (const r of META.retos) {
+      if (r.hecho || S.st[RETOS[r.tipo].stat] < r.n) continue;
+      r.hecho = true; SFX.reto(); vibrar([25, 40, 25]);
+      S.banner = { s: '¡Reto cumplido!', sub: textoReto(r), t: 0 };
+    }
+  }
+  function pintarRetos(ul, conHechos) {
+    ul.textContent = '';
+    for (const r of META.retos) {
+      const li = document.createElement('li'); li.textContent = textoReto(r);
+      if (conHechos && r.hecho) li.className = 'hecho';
+      ul.append(li);
+    }
+  }
+  const textoRango = () => { const r = Math.min(META.rango, C.rango.maximo); return `Rango de forjador ${META.rango} · puntos ×${(1 + r * C.rango.bonoPorNivel).toFixed(1)}`; };
   function terminar(motivo) {
     if (S.modo !== 'juego') return;
     S.modo = 'fin'; S.motivo = motivo; joy.id = null;
-    const prev = Number(almacen.get('kinzo-record') || 0), nuevo = S.puntos > prev;
+    comprobarRetos();
+    const prev = S.record, nuevo = S.puntos > prev;
     if (nuevo) almacen.set('kinzo-record', String(S.puntos));
-    SFX.fin(motivo === 'tiempo');
+    SFX.fin(motivo === 'tiempo'); vibrar(motivo === 'tiempo' ? [30, 50, 30] : 120);
     const tit = { tiempo: '¡La forja aguantó!', frio: 'La forja se enfrió', golpes: 'Demasiado vapor' }[motivo];
     $('#t3').textContent = tit;
-    $('#motivo').textContent = { tiempo: 'Tres minutos con la forja encendida.', frio: 'Lleva engranajes antes de que se apague.', golpes: 'Tres golpes seguidos sin entregar.' }[motivo];
+    $('#motivo').textContent = { tiempo: 'Tres minutos con la forja encendida.', frio: 'Lleva engranajes antes de que se apague.', golpes: `${golpesMax()} golpes seguidos sin entregar.` }[motivo];
     $('#puntosFin').textContent = S.puntos;
-    $('#recordFin').textContent = nuevo ? '¡Nuevo récord!' : `Récord: ${prev}`;
-    mostrar('fin');
+    // «Te faltaron X»: la distancia al récord es lo que pide otra partida.
+    $('#recordFin').textContent = nuevo ? (prev ? `¡Nuevo récord! (antes ${prev})` : '¡Primer récord!') : `Te faltaron ${prev - S.puntos} para tu récord (${prev})`;
+    // Cobrar retos cumplidos: suben el rango y se cambian por otros nuevos.
+    const hechos = META.retos.filter(r => r.hecho);
+    pintarRetos($('#retosFin'), true);
+    if (hechos.length) {
+      META.rango += hechos.length;
+      META.retos = META.retos.filter(r => !r.hecho).map(({ tipo, n }) => ({ tipo, n }));
+      while (META.retos.length < 3) META.retos.push(nuevoReto(META));
+      guardarMeta(META);
+      $('#rangoFin').textContent = `¡Sube de rango! ${textoRango()}`;
+    } else $('#rangoFin').textContent = textoRango();
+    setTimeout(() => { if (S.modo === 'fin') mostrar('fin'); }, C.fin.espera * 1000);
   }
 
   // ---------- simulación ----------
@@ -349,8 +472,8 @@
     }
     for (let i = S.engranajes.length - 1; i >= 0; i--) {
       const g = S.engranajes[i];
-      if (g.quieto > 0 || S.pila >= C.kinzo.pilaMaxima) continue;
-      if (Math.hypot(g.x - k.x, g.y - (k.y - 8)) < C.engranajes.radioRecogida + r) {
+      if (g.quieto > 0 || S.pila >= pilaMax()) continue;
+      if (Math.hypot(g.x - k.x, g.y - (k.y - 8)) < C.engranajes.radioRecogida + 18 * S.m.iman + r) {
         S.engranajes.splice(i, 1); S.pila++; SFX.coger();
         for (let j = 0; j < 6; j++) S.parts.push({ x: g.x, y: g.y, vx: (rnd() - .5) * 120, vy: -60 - rnd() * 80, vida: .4, t: 0, tipo: 'cobre' });
       }
@@ -367,7 +490,7 @@
     // Entrega en la forja.
     if (S.pila > 0 && dist(k, L.forja) < C.forja.radioEntrega + r) entregar();
     // La forja se enfría.
-    S.calor -= C.forja.enfriamiento[tr] * dt;
+    S.calor -= C.forja.enfriamiento[tr] * Math.pow(.8, S.m.fuelle) * dt;
     S.destello = Math.max(0, S.destello - dt * 1.6);
     if (S.calor <= 0) { S.calor = 0; terminar('frio'); return; }
     // Vapor.
@@ -379,7 +502,7 @@
         const objetivo = { x: k.x + k.vx * .6, y: k.y + k.vy * .6 };
         libres.sort((a, b) => dist(a, objetivo) - dist(b, objetivo));
         const p = S.primerVapor ? libres[Math.min(2, libres.length - 1)] : rnd() < .55 ? libres[0] : libres[Math.floor(rnd() * libres.length)];
-        const aviso = S.primerVapor ? 2.4 : C.vapor.aviso[tr];
+        const aviso = S.primerVapor ? 2.4 : C.vapor.aviso[tr] + .3 * S.m.oido;
         S.vapores.push({ p, fase: 'aviso', t: 0, aviso }); SFX.silbido(aviso); S.primerVapor = false;
       }
       S.sigVapor = S.t + C.vapor.cada[tr] * (.8 + rnd() * .4);
@@ -389,8 +512,17 @@
       if (v.fase === 'aviso' && v.t >= v.aviso) { v.fase = 'chorro'; v.t = 0; SFX.vapor(); }
       if (v.fase === 'chorro') {
         if (rnd() < dt * 40) S.parts.push({ x: v.p.x + (rnd() - .5) * 40, y: v.p.y, vx: (rnd() - .5) * 40, vy: -120 - rnd() * 120, vida: .9, t: 0, tipo: 'vapor', r: 10 + rnd() * 14 });
-        if (Math.hypot(k.x - v.p.x, (k.y - 10 - v.p.y) * 1.2) < C.vapor.radio + r * .6) golpe(v.p);
-        if (v.t >= C.vapor.duracion) S.vapores.splice(i, 1);
+        const dv = Math.hypot(k.x - v.p.x, (k.y - 10 - v.p.y) * 1.2) - (C.vapor.radio + r * .6);
+        if (dv < 0) { if (k.inv <= 0) v.toco = true; golpe(v.p); }
+        v.roce = Math.min(v.roce ?? 1e9, dv);
+        if (v.t >= C.vapor.duracion) {
+          // «¡Por los pelos!»: el chorro te rozó sin tocarte.
+          if (!v.toco && v.roce >= 0 && v.roce < C.porLosPelos.margen && k.inv <= 0) {
+            const pts = Math.round(C.porLosPelos.puntos * S.multRango); S.puntos += pts; S.st.pelos++;
+            texto(k.x, k.y - 96, '¡Por los pelos!', '#9ff3e4', `+${pts}`); SFX.pelos(); vibrar(15);
+          }
+          S.vapores.splice(i, 1);
+        }
       }
     }
     // Chispas que cruzan en línea recta.
@@ -414,7 +546,10 @@
     for (let i = S.parts.length - 1; i >= 0; i--) { const p = S.parts[i]; p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.tipo === 'brasa' || p.tipo === 'cobre') p.vy += 420 * dt; else { p.vx *= .97; p.r += dt * 18; } if (p.t > p.vida) S.parts.splice(i, 1); }
     for (let i = S.textos.length - 1; i >= 0; i--) { const t = S.textos[i]; t.t += dt; t.y -= dt * 40; if (t.t > 1.2) S.textos.splice(i, 1); }
     S.temblor = Math.max(0, S.temblor - dt);
-    if (S.t >= C.partida.duracion) terminar('tiempo');
+    if (S.banner) { S.banner.t += dt; if (S.banner.t > 2.2) S.banner = null; }
+    comprobarRetos();
+    if (S.t >= C.partida.duracion) { terminar('tiempo'); return; }
+    if (S.pendiente && S.modo === 'juego') abrirMejoras();
   }
 
   // ---------- dibujo dinámico ----------
@@ -503,7 +638,7 @@
     ctx.globalCompositeOperation = 'lighter';
     for (const f of L.farolas) halo(ctx, f.x, f.y - 48, 46 * fl, 'rgba(255,170,70,.35)');
     ctx.globalCompositeOperation = 'source-over';
-    if (S.modo === 'juego' || S.modo === 'pausa' || S.modo === 'fin') hud();
+    if (S.modo === 'juego' || S.modo === 'pausa' || S.modo === 'fin' || S.modo === 'mejora') hud();
     if (joy.id !== null) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.strokeStyle = 'rgba(255,210,150,.45)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(joy.ox, joy.oy, 56, 0, TAU); ctx.stroke();
@@ -599,6 +734,14 @@
     const rest = Math.max(0, Math.ceil(C.partida.duracion - S.t)), mm = Math.floor(rest / 60), ss = String(rest % 60).padStart(2, '0');
     ctx.font = `700 ${Math.round(18 * s)}px "Trebuchet MS", sans-serif`; ctx.fillStyle = rest <= 20 ? '#ff9f6a' : '#f2d9b0';
     ctx.strokeText(`${mm}:${ss}`, pad, pad + 36 * s); ctx.fillText(`${mm}:${ss}`, pad, pad + 36 * s);
+    // Récord siempre a la vista (o cuánto lo superas).
+    if (S.record > 0) {
+      const tw = ctx.measureText(`${mm}:${ss}`).width, rx = pad + tw + 14;
+      ctx.font = `700 ${Math.round(14 * s)}px "Trebuchet MS", sans-serif`;
+      const rt = S.batido ? `récord superado +${S.puntos - S.record}` : `récord ${S.record}`;
+      ctx.fillStyle = S.batido ? '#3fe0c8' : '#b89a78'; ctx.lineWidth = 4;
+      ctx.strokeText(rt, rx, pad + 39 * s); ctx.fillText(rt, rx, pad + 39 * s);
+    }
     // Calor de la forja (barra superior con llama).
     const libre = VW - 100 - 132, bw = Math.max(90, Math.min(260, libre)), bx = VW < 640 ? 100 + (libre - bw) / 2 : (VW - bw) / 2, by = pad + 6, k = S.calor / C.forja.calorMaximo;
     ctx.fillStyle = 'rgba(20,10,4,.8)'; redondo(ctx, bx - 30, by - 6, bw + 38, 26, 13); ctx.fill();
@@ -607,19 +750,37 @@
     const gr = ctx.createLinearGradient(bx, 0, bx + bw, 0); gr.addColorStop(0, '#7a2a0a'); gr.addColorStop(.6, '#ff7a1a'); gr.addColorStop(1, '#ffe08a');
     ctx.fillStyle = k < .25 && Math.floor(performance.now() / 250) % 2 ? '#6a8aa0' : gr; redondo(ctx, bx, by, Math.max(8, bw * k), 14, 7); ctx.fill();
     // Golpes que quedan (tuercas): se apagan con cada golpe sin entregar.
-    const left = C.golpes.maximosSinEntregar - S.golpes, ty = pad + 64 * s;
-    for (let i = 0; i < C.golpes.maximosSinEntregar; i++) {
+    const gm = golpesMax(), left = gm - S.golpes, ty = pad + 64 * s;
+    for (let i = 0; i < gm; i++) {
       const x = pad + 12 + i * 26, y = ty + 10, on = i < left;
       ctx.beginPath(); for (let j = 0; j < 6; j++) { const a = j / 6 * TAU; ctx.lineTo(x + Math.cos(a) * 10, y + Math.sin(a) * 10); } ctx.closePath();
       ctx.fillStyle = on ? '#3fb5a3' : '#3a2a22'; ctx.fill(); ctx.strokeStyle = '#1a0a02'; ctx.lineWidth = 2; ctx.stroke();
       ctx.beginPath(); ctx.arc(x, y, 3.5, 0, TAU); ctx.fillStyle = '#1a0a02'; ctx.fill();
+    }
+    // Racha: multiplicador por entregas seguidas sin golpe (el siguiente que cobrarás).
+    const mr = multRacha();
+    if (mr > 1) {
+      ctx.font = `900 ${Math.round(18 * s)}px "Trebuchet MS", sans-serif`; ctx.lineWidth = 4; ctx.strokeStyle = '#1a0a02';
+      ctx.fillStyle = mr >= 2 ? '#ffb347' : '#3fe0c8';
+      const pulso = 1 + .06 * Math.sin(performance.now() / 120);
+      ctx.save(); ctx.translate(pad, ty + 32); ctx.scale(pulso, pulso);
+      ctx.strokeText(`Racha ×${mr}`, 0, 0); ctx.fillText(`Racha ×${mr}`, 0, 0); ctx.restore();
+    }
+    // Avisos grandes: nuevo récord, reto cumplido.
+    if (S.banner) {
+      const b = S.banner, a = Math.min(1, b.t * 5, (2.2 - b.t) * 3), sc = 1 + Math.max(0, .35 - b.t) * 1.5;
+      ctx.save(); ctx.globalAlpha = Math.max(0, a); ctx.textAlign = 'center'; ctx.translate(VW / 2, VH * .24); ctx.scale(sc, sc);
+      ctx.font = `900 ${Math.round(38 * s)}px "Trebuchet MS", sans-serif`; ctx.lineWidth = 7; ctx.strokeStyle = '#2a1204'; ctx.fillStyle = '#ffe08a';
+      ctx.strokeText(b.s, 0, 0); ctx.fillText(b.s, 0, 0);
+      if (b.sub) { ctx.font = `700 ${Math.round(18 * s)}px "Trebuchet MS", sans-serif`; ctx.lineWidth = 5; ctx.fillStyle = '#9ff3e4'; ctx.strokeText(b.sub, 0, 46 * s); ctx.fillText(b.sub, 0, 46 * s); }
+      ctx.restore();
     }
   }
 
   // ---------- pantallas y bucle ----------
   const $ = s => document.querySelector(s);
   function mostrar(id) {
-    for (const p of ['titulo', 'pausa', 'fin']) $('#' + p).hidden = p !== id;
+    for (const p of ['titulo', 'pausa', 'fin', 'mejora']) $('#' + p).hidden = p !== id;
     $('#hudBotones').hidden = !(S.modo === 'juego' || S.modo === 'pausa');
     document.body.classList.toggle('jugando', S.modo === 'juego');
     const b = $('#' + id)?.querySelector('button'); if (b) setTimeout(() => b.focus({ preventScroll: true }), 30);
@@ -630,7 +791,10 @@
     else if (S.modo === 'pausa') { S.modo = 'juego'; mostrar(null); ultimo = performance.now(); }
   }
   function menu() { S.modo = 'titulo'; recordTitulo(); mostrar('titulo'); }
-  function recordTitulo() { const r = Number(almacen.get('kinzo-record') || 0); $('#recordTitulo').textContent = r ? `Récord: ${r}` : ''; }
+  function recordTitulo() {
+    const r = Number(almacen.get('kinzo-record') || 0); $('#recordTitulo').textContent = r ? `Récord: ${r}` : '';
+    $('#rangoTitulo').textContent = textoRango(); pintarRetos($('#retosTitulo'), false);
+  }
   $('#btnJugar').addEventListener('click', empezar);
   $('#btnOtra').addEventListener('click', empezar);
   $('#btnMenu').addEventListener('click', menu);
@@ -660,7 +824,10 @@
 
   // Gancho de pruebas: solo con ?test en la URL (lectura del estado y avance simulado sin entrada).
   if (TEST) window.__kinzo = {
-    estado: () => ({ modo: S.modo, t: S.t, puntos: S.puntos, calor: S.calor, pila: S.pila, golpes: S.golpes, entregados: S.entregados, entregas: S.entregas,
+    elegir: i => elegirMejora(i),
+    autoMejoras: on => { autoElegir = !!on; },
+    meta: () => JSON.parse(JSON.stringify(META)),
+    estado: () => ({ modo: S.modo, mult: multTotal(), racha: S.racha, nivel: S.nivel, m: { ...S.m }, st: { ...S.st }, t: S.t, puntos: S.puntos, calor: S.calor, pila: S.pila, golpes: S.golpes, entregados: S.entregados, entregas: S.entregas,
       motivo: S.motivo, k: { x: S.k.x, y: S.k.y }, forja: { ...L.forja }, engranajes: S.engranajes.map(g => ({ x: g.x, y: g.y, quieto: g.quieto })),
       vapores: S.vapores.length, chispas: S.chispas.length, radio: radioK(), velocidad: velK(), mundo: { W, H, vertical: L.vertical } }),
     avanzar: (seg, pasoDt = 1 / 60) => { for (let t = 0; t < seg && S.modo === 'juego'; t += pasoDt) paso(pasoDt); },

@@ -52,5 +52,15 @@ window.KINZO_CONFIG = {
     radio: 10
   },
 
+  // --- v2: lo que engancha (inspirado en Flappy Bird/Crossy Road, Vampire Survivors y Subway Surfers) ---
+  racha: { pasos: [1, 1.25, 1.5, 2, 2.5, 3] },   // multiplicador por entregas seguidas sin recibir golpe
+  porLosPelos: { margen: 38, puntos: 25 },        // esquivar un chorro de vapor rozándolo da puntos extra
+  mejoras: {
+    umbrales: [120, 400, 900, 1700, 2900, 4500, 6500, 9000, 12000], // puntos de la partida que dan a elegir una mejora
+    invulnerableAlVolver: 1.0
+  },
+  rango: { bonoPorNivel: 0.1, maximo: 10 },       // cada reto cumplido sube el rango: +10 % de puntos para siempre (hasta ×2)
+  fin: { espera: 0.7 },                           // segundos antes de la pantalla de fin (para ver lo que pasó)
+
   sonido: { volumen: 0.5 }
 };

@@ -60,13 +60,20 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
   s = await est(p);
   ok('entrega en la Piedra de la Forja: puntos y entrega', s.entregas === 1 && s.puntos === 10 && s.pila === 0, { puntos: s.puntos });
   // Pila de 4: multiplicador por tamaño (10 × 4 × 4).
-  await p.evaluate(() => { window.__kinzo.darPila(4); window.__kinzo.fijarCalor(40); });
-  const cal0 = 40, prev = await est(p);
-  await p.evaluate(() => window.__kinzo.poner(400, 400));
+  // Se aleja de la forja ANTES de cargar la pila (si no, la entrega antes de medir).
+  const prev = await p.evaluate(() => { const K = window.__kinzo; K.poner(400, 400); K.darPila(4); K.fijarCalor(40); return K.estado(); });
+  const cal0 = 40;
   await ir(p, st => st.forja, st => st.entregas >= 2);
   s = await est(p);
   const n = s.entregados - prev.entregados;
-  ok('pila de ≥4 → puntos = 10 × n × n (multiplicador) y la forja se recalienta', n >= 4 && s.puntos - prev.puntos === 10 * n * n && s.calor > cal0, { n, ganados: s.puntos - prev.puntos, calor: [cal0, Math.round(s.calor)] });
+  ok('pila de ≥4 → puntos = 10 × n × n × racha (multiplicador) y la forja se recalienta', n >= 4 && prev.mult > 1 && s.puntos - prev.puntos === Math.round(10 * n * n * prev.mult) && s.calor > cal0, { n, mult: prev.mult, ganados: s.puntos - prev.puntos, calor: [cal0, Math.round(s.calor)] });
+  // Mejora 1 de 3 al pasar el primer umbral de puntos (Vampire Survivors).
+  await p.waitForSelector('#mejora:not([hidden])', { timeout: 2000 }).catch(() => {});
+  ok('al pasar el umbral se pausa y ofrece 3 mejoras', s.modo === 'mejora' && await p.isVisible('#mejora') && (await p.$$('.carta')).length === 3, { modo: s.modo });
+  await p.screenshot({ path: path.join(SHOT, '6-mejora-escritorio.png') });
+  await p.click('.carta >> nth=0');
+  s = await est(p);
+  ok('elegir una carta aplica la mejora y sigue la partida', s.modo === 'juego' && Object.values(s.m).reduce((a, b) => a + b, 0) === 1 && s.st.mejoras === 1, s.m);
   // Soltar de golpe con Espacio.
   await p.evaluate(() => window.__kinzo.darPila(3));
   const g0 = (await est(p)).engranajes.length;
@@ -87,7 +94,10 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
 // 2) Golpes, chispas, fin y récord (simulación determinista con ?test&seed).
 {
   const { ctx, p, errs } = await abrir({ viewport: { width: 1280, height: 720 } });
+  await p.evaluate(() => localStorage.setItem('kinzo-record', '999999'));
   await p.click('#btnJugar');
+  await p.evaluate(() => window.__kinzo.autoMejoras(true));
+  ok('récord a la vista en la partida', (await est(p)).modo === 'juego');
   // Se planta en una rejilla y espera el chorro: el vapor derriba la mitad de la pila.
   const forzado = await p.evaluate(async () => {
     const K = window.__kinzo; K.darPila(6);
@@ -109,8 +119,13 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
   await p.waitForSelector('#fin:not([hidden])');
   const rec = await p.evaluate(() => localStorage.getItem('kinzo-record'));
   const recTxt = await p.textContent('#recordFin'), pts = Number(await p.textContent('#puntosFin'));
-  ok('pantalla de fin con puntuación y récord local', await p.isVisible('#puntosFin') && /récord/i.test(recTxt) && (pts === 0 || Number(rec) === pts), { pts, rec, recTxt });
+  ok('pantalla de fin con puntuación y cuánto faltó para el récord', await p.isVisible('#puntosFin') && /te faltaron \d+ para tu récord/i.test(recTxt) && Number(rec) === 999999, { pts, rec, recTxt });
+  ok('fin muestra rango y 3 retos', /Rango de forjador/.test(await p.textContent('#rangoFin')) && (await p.$$('#retosFin li')).length === 3);
+  const meta = await p.evaluate(() => window.__kinzo.meta());
+  ok('retos guardados: siempre 3 activos', meta.retos.length === 3 && typeof meta.rango === 'number', meta);
   await p.screenshot({ path: path.join(SHOT, '4-fin.png') });
+  await p.keyboard.press('Enter');
+  ok('Enter en la pantalla de fin reinicia al instante («una más»)', (await est(p)).modo === 'juego' && (await est(p)).t < 1);
   ok('sin errores de consola', errs.length === 0, errs);
   await ctx.close();
 }

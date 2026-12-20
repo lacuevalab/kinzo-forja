@@ -28,6 +28,17 @@ El juego es una PWA: tiene manifiesto, iconos y un service worker (`sw.js`) que 
 - Las chispas cruzan en línea recta desde la mitad de la partida. En el último tercio vienen vapor y chispas juntos y con menos aviso.
 - Si aguantas 3 minutos, ganas. El récord se guarda en este navegador.
 
+## Versión 2: lo que engancha
+
+Inspirado en tres minijuegos muy adictivos (solo la idea, nada copiado):
+
+- **Flappy Bird / Crossy Road, «una más»:** récord siempre visible durante la partida, aviso de «¡Nuevo récord!» al superarlo, la pantalla de fin dice cuánto te faltó y Enter o Espacio reinician al instante.
+- **Vampire Survivors, elegir 1 de 3:** al llegar a ciertos puntos la partida se pausa y eliges una mejora (Imán de cobre, Sandalias ligeras, Sombrero ancho, Fuelle, Brasas vivas, Tuerca de repuesto, Oído fino). Cada partida acaba siendo distinta.
+- **Subway Surfers, retos y rango:** siempre hay 3 retos activos. Cada reto cumplido sube el rango de forjador, que da un +10 % de puntos para siempre (hasta ×2), y se cambia por otro más difícil.
+- **Sensación:** racha (×1,25 a ×3 por entregas seguidas sin golpe), «¡Por los pelos!» al rozar un chorro de vapor sin que te toque (+25) y vibración en Android.
+
+Los números están en `config.js` (`racha`, `porLosPelos`, `mejoras`, `rango`, `fin`). Las mejoras, los retos y el rango son propuestas nuevas, no canon.
+
 ## Ajustar números
 
 Todos los números del juego están en `config.js`: velocidad, freno por engranaje, enfriamiento de la forja por tercio, frecuencia y aviso del vapor y las chispas, puntos, etc. Basta con editarlo y recargar la página.

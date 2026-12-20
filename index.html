@@ -18,6 +18,7 @@
   #juego { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block }
   .pantalla { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; background: radial-gradient(90% 70% at 50% 45%, #2b1708ee, #0d0805f5) }
   .pantalla[hidden] { display: none }
+  .pantalla { overflow-y: auto; touch-action: pan-y }
   .tarjeta { display: grid; justify-items: center; gap: 12px; text-align: center; max-width: 520px; width: 100% }
   h1 { margin: 0; font-size: clamp(2rem, 7vw, 3.4rem); letter-spacing: .04em; color: #ffd08a; text-shadow: 0 0 18px #ff7a1a88, 0 3px 0 #5a2a0c; line-height: 1.05 }
   h1 small { display: block; font-size: .42em; letter-spacing: .3em; color: var(--verdin); text-shadow: none; margin-bottom: 6px }
@@ -40,6 +41,25 @@
     font-size: .8rem; font-weight: 800; letter-spacing: .04em; border: 2px solid #ffb35c; background: #3a200dcc; display: none; line-height: 1.1 }
   body.tactil.jugando #soltar { display: block }
   #hudBotones[hidden] { display: none }
+  .rango { color: #ffb347; font-weight: 800; margin: 0; font-size: .95rem }
+  .retos { list-style: none; margin: 0; padding: 10px 14px; display: grid; gap: 6px; text-align: left; width: min(100%, 380px);
+    background: #1e1209cc; border: 1px solid #6b4a2e; border-radius: 12px; font-size: .95rem; color: #e9cfa8 }
+  .retos::before { content: 'Retos'; font-weight: 800; color: var(--verdin); letter-spacing: .08em; font-size: .8rem; text-transform: uppercase }
+  .retos li { display: flex; gap: 8px; align-items: center }
+  .retos li::before { content: ''; flex: none; width: 14px; height: 14px; border-radius: 4px; border: 2px solid #8a6a48 }
+  .retos li.hecho { color: #9ff3e4 }
+  .retos li.hecho::before { background: var(--verdin); border-color: var(--verdin) }
+  #mejora { background: radial-gradient(90% 70% at 50% 45%, #2b1708dd, #0d0805ee) }
+  #cartas { display: grid; gap: 12px; width: 100%; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)) }
+  .carta { display: grid; gap: 6px; justify-items: center; padding: 16px 12px; min-height: 150px; text-align: center; font-size: 1rem; letter-spacing: 0;
+    background: linear-gradient(#3a220f, #24150a); color: var(--crema); border-color: var(--cobre); box-shadow: 0 4px 0 #000, 0 0 18px #ff7a1a33 }
+  .carta strong { color: #ffd08a; font-size: 1.15rem }
+  .carta span { font-weight: 600; font-size: .92rem; color: #e9cfa8 }
+  .carta em { font-style: normal; color: var(--verdin); letter-spacing: .2em }
+  .carta kbd { opacity: .7 }
+  body.tactil .carta kbd { display: none }
+  #fin .pista { color: #b89a78; font-size: .85rem; margin: 0 }
+  body.tactil #fin .pista { display: none }
 </style>
 </head>
 <body>
@@ -62,6 +82,8 @@
     </div>
     <button id="btnJugar" type="button">JUGAR</button>
     <p class="record" id="recordTitulo"></p>
+    <p class="rango" id="rangoTitulo"></p>
+    <ul class="retos" id="retosTitulo"></ul>
   </div>
 </section>
 
@@ -79,6 +101,16 @@
     <div class="puntos" id="puntosFin">0</div>
     <p class="record" id="recordFin"></p>
     <div class="fila"><button id="btnOtra" type="button">OTRA VEZ</button><button id="btnMenu" class="sec" type="button">MENÚ</button></div>
+    <p class="pista">Enter o Espacio: otra partida</p>
+    <p class="rango" id="rangoFin"></p>
+    <ul class="retos" id="retosFin"></ul>
+  </div>
+</section>
+
+<section id="mejora" class="pantalla" hidden aria-labelledby="t4">
+  <div class="tarjeta">
+    <h1 id="t4"><small id="nivelTxt">Nivel de forja</small>Elige una mejora</h1>
+    <div id="cartas"></div>
   </div>
 </section>
 
