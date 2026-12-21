@@ -5,6 +5,22 @@
   const C = window.KINZO_CONFIG;
   const Q = new URLSearchParams(location.search);
   const TEST = Q.has('test');
+  // Contador anónimo: solo evento + fuente agregada. Sin identificador ni cookies.
+  const FUENTE = (() => {
+    const permitidas = ['instagram','tiktok','facebook','youtube','cults','whatsapp','prueba'];
+    const u = (Q.get('utm_source') || '').toLowerCase();
+    try {
+      if (permitidas.includes(u)) sessionStorage.setItem('kinzo-fuente', u);
+      return sessionStorage.getItem('kinzo-fuente') || (u ? 'otro' : 'directo');
+    } catch { return permitidas.includes(u) ? u : (u ? 'otro' : 'directo'); }
+  })();
+  const contar = evento => {
+    if (TEST || !/^https?:$/.test(location.protocol)) return;
+    try {
+      fetch('/api/contador', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ evento, fuente: FUENTE }), keepalive: true }).catch(() => {});
+    } catch { /* el contador nunca rompe el juego */ }
+  };
   let seed = (Number(Q.get('seed')) || Date.now()) % 2147483646 + 1;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const lerp = (a, b, k) => a + (b - a) * k;
@@ -503,7 +519,7 @@
   const textoRango = () => { const r = Math.min(META.rango, C.rango.maximo); return `Rango de mecánico ${META.rango} · puntos ×${(1 + r * C.rango.bonoPorNivel).toFixed(1)}`; };
   function terminar(motivo) {
     if (S.modo !== 'juego') return;
-    S.modo = 'fin'; S.motivo = motivo; joy.id = null;
+    S.modo = 'fin'; S.motivo = motivo; contar('partida_terminada'); joy.id = null;
     comprobarRetos();
     const prev = S.record, nuevo = S.puntos > prev;
     if (nuevo) almacen.set(CLAVE[S.mj].record, String(S.puntos));
@@ -1121,7 +1137,7 @@
     document.body.classList.toggle('jugando', S.modo === 'juego');
     const b = $('#' + id)?.querySelector('button'); if (b) setTimeout(() => b.focus({ preventScroll: true }), 30);
   }
-  function empezar() { audio(); AC?.resume?.(); nuevaPartida(); mostrar(null); document.body.classList.add('jugando'); $('#hudBotones').hidden = false; }
+  function empezar() { contar('partida_iniciada'); audio(); AC?.resume?.(); nuevaPartida(); mostrar(null); document.body.classList.add('jugando'); $('#hudBotones').hidden = false; }
   function alternarPausa() {
     if (S.modo === 'juego') { S.modo = 'pausa'; joy.id = null; teclas.clear(); mostrar('pausa'); }
     else if (S.modo === 'pausa') { S.modo = 'juego'; mostrar(null); ultimo = performance.now(); }
@@ -1144,12 +1160,13 @@
     const texto = textoCompartir(), url = /^https?:$/.test(location.protocol) ? location.origin + location.pathname : '', aviso = $('#compartidoFin');
     if (!texto) return;
     try {
-      if (navigator.share) { await navigator.share({ title: 'Kinzo y los Engranajes', text: texto, ...(url ? { url } : {}) }); aviso.textContent = '¡Compartido!'; return; }
+      if (navigator.share) { await navigator.share({ title: 'Kinzo y los Engranajes', text: texto, ...(url ? { url } : {}) }); contar('compartido'); aviso.textContent = '¡Compartido!'; return; }
     } catch (e) { if (e?.name === 'AbortError') return; }
-    try { await navigator.clipboard.writeText(url ? `${texto} ${url}` : texto); aviso.textContent = 'Copiado: pégalo donde quieras.'; }
+    try { await navigator.clipboard.writeText(url ? `${texto} ${url}` : texto); contar('compartido'); aviso.textContent = 'Copiado: pégalo donde quieras.'; }
     catch { aviso.textContent = texto; } // sin portapapeles: el texto queda a la vista para copiarlo a mano
   }
   $('#btnCompartir').addEventListener('click', compartir);
+  $('#btnTienda')?.addEventListener('click', () => contar('clic_tienda'));
   // Botones táctiles: impulso (con su recarga dibujada) y cebo.
   const boton = (id, f) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); f(); });
   boton('#impulso', impulso); boton('#cebo', cebo);
