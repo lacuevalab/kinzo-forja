@@ -1,5 +1,5 @@
 // Service worker: guarda el juego para jugar sin conexión. Sube VERSION al cambiar archivos.
-const VERSION = 'kinzo-v6';
+const VERSION = 'kinzo-v7';
 const ARCHIVOS = ['./', 'index.html', 'config.js', 'game.js', 'pwa.js', 'manifest.webmanifest',
   'assets/engranaje-cobre.png', 'assets/kinzo-paseo.png', 'assets/kinzo-giro.png', 'assets/pikra-taller.png', 'assets/tic.png',
   'iconos/icono-192.png', 'iconos/icono-512.png', 'iconos/icono-512-maskable.png'];
