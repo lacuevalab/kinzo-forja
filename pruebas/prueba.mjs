@@ -1,5 +1,7 @@
 // Prueba automática de Kinzo y los Engranajes en Chromium (Playwright preinstalado; no es dependencia del juego).
 // Uso: node pruebas/prueba.mjs [carpeta-capturas]
+import { probarMecanicas } from './mecanicas.mjs';
+import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
@@ -13,9 +15,10 @@ const srv = http.createServer((q, r) => {
   if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); return r.end(); }
   r.writeHead(200, { 'content-type': types[path.extname(f)] || 'application/octet-stream', 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" });
   fs.createReadStream(f).pipe(r);
-}).listen(0);
+}).listen(0, '127.0.0.1');
+await once(srv, 'listening');
 const URL0 = `http://127.0.0.1:${srv.address().port}/?test&seed=42`;
-const b = await chromium.launch();
+const b = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
 let fallos = 0;
 const ok = (l, c, i) => { console.log(l, c ? 'OK' : 'FALLO', i !== undefined ? JSON.stringify(i) : ''); if (!c) fallos++; };
 async function abrir(opts) {
@@ -344,6 +347,8 @@ async function ir(p, objetivo, parar = () => false, maxMs = 9000) {
   ok('sin errores de consola (móvil v5)', errs.length === 0, errs);
   await ctx.close();
 }
+await probarMecanicas(abrir, ok, SHOT);
+
 // PWA: manifiesto válido, iconos, service worker y juego sin conexión.
 {
   const ctx = await b.newContext(); const p = await ctx.newPage(); const errs = [];

@@ -68,8 +68,10 @@ window.KINZO_CONFIG = {
     duracion: 0.2,
     invulnerable: 0.3,               // protección (desde que empieza)
     recarga: 2.4,
+    rebajaEsquiva: 1.2,             // una vez por impulso, al cruzar un peligro durante el movimiento
     dobleToque: 0.3,                 // segundos entre los dos toques
-    dobleToqueDistancia: 45          // píxeles de pantalla entre los dos toques
+    dobleToqueDistancia: 45,         // píxeles de pantalla entre los dos toques
+    toleranciaToque: 10             // a partir de aquí es un arrastre del joystick
   },
 
   // v5: cebo (C; en el móvil, botón CEBO): suelta solo 2 engranajes; las ratas cercanas van a por ellos.
@@ -131,9 +133,9 @@ window.KINZO_CONFIG = {
   // Personajes. «hoja» es una hoja de sprites renderizada de su modelo 3D (ver hojas, abajo); «alto» es lo que mide
   // el modelo en la plaza y «altura», dónde se apoya la pila de engranajes.
   personajes: {
-    kinzo: { nombre: 'Kinzo', desc: 'Equilibrado', altura: 78, hoja: 'kinzoPaseo', alto: 72 },
-    pikra: { nombre: 'Pikra', desc: 'Empieza con el Imán de cobre, pero carga 2 engranajes menos', mejoras: { iman: 1 }, pilaMenos: 2, altura: 70, hoja: 'pikra', cuadro: 10, alto: 64 },
-    tic:   { nombre: 'Tic', desc: 'Pequeño y rápido, pero carga 4 engranajes menos', velocidad: 1.15, radioMenos: 5, pilaMenos: 4, altura: 44, sprite: 'assets/tic.png', alto: 40 }
+    kinzo: { nombre: 'Kinzo', rasgo: 'Carga', desc: 'Equilibrado', altura: 78, hoja: 'kinzoPaseo', alto: 72 },
+    pikra: { nombre: 'Pikra', rasgo: 'Imán', desc: 'Empieza con el Imán de cobre, pero carga 2 engranajes menos', mejoras: { iman: 1 }, pilaMenos: 2, altura: 70, hoja: 'pikra', cuadro: 10, alto: 64 },
+    tic:   { nombre: 'Tic', rasgo: 'Veloz', desc: 'Pequeño y rápido, pero carga 4 engranajes menos', velocidad: 1.15, radioMenos: 5, pilaMenos: 4, altura: 44, sprite: 'assets/tic.png', alto: 40 }
   },
 
   // Hojas de sprites horneadas de los GLB (que no se suben a este repo): fotogramas de fw×fh en filas de «cols»;

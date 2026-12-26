@@ -46,7 +46,8 @@
   #impulso.listo { box-shadow: 0 0 16px #3fe0c877 }
   #soltar { right: max(29px, env(safe-area-inset-right)); bottom: calc(max(22px, env(safe-area-inset-bottom)) + 98px); width: 64px; height: 64px; font-size: .7rem }
   #cebo { right: calc(max(18px, env(safe-area-inset-right)) + 98px); bottom: calc(max(22px, env(safe-area-inset-bottom)) + 11px); width: 64px; height: 64px; border: 2px solid #ffb35c; background: #3a200dcc }
-  #cebo:disabled { opacity: .4 }
+  #cebo:disabled, #soltar:disabled { opacity: .45 }
+  #costeCebo:not(:empty) { display: block; font-size: .9rem; color: #ffd08a; margin-top: 2px }
   body.tactil.jugando #impulso, body.tactil.jugando #cebo { display: block }
   /* v5: selector de modo en la portada. */
   .modos { display: flex; gap: 6px; padding: 4px; border-radius: 14px; background: #1e1209cc; border: 1px solid #6b4a2e }
@@ -80,6 +81,8 @@
   .pj canvas { width: 72px; height: 78px }
   .pj strong { color: #ffd08a; font-size: 1rem }
   .pj span { font-size: .72rem; font-weight: 600; color: #c9b08e; line-height: 1.2 }
+  .pj .rasgo { display: none }
+  #pausa p { margin: 0; line-height: 1.4; max-width: 38ch }
   .pj.activo { border-color: var(--verdin); box-shadow: 0 0 0 2px #3fb5a355, 0 0 18px #3fb5a344 }
   .pj.bloqueado { opacity: .55; cursor: default }
   #fin .pista { color: #b89a78; font-size: .85rem; margin: 0 }
@@ -102,12 +105,35 @@
   .datos { margin: 0; color: #e9cfa8; font-weight: 700 }
   @media (max-width: 720px) {
     .portada { grid-template-columns: 1fr; gap: 6px }
-    #visor { width: min(56vw, 230px); max-height: 34vh }
+    #visor { width: min(56vw, 230px); max-height: 25dvh }
     .escena p, .menu .lema { display: none }
     /* JUGAR siempre a mano en el móvil, aunque haya que desplazar para ver los retos. */
     .acciones { position: sticky; bottom: 0; z-index: 2; width: calc(100% + 32px); margin: 0 -16px; padding: 10px 16px max(12px, env(safe-area-inset-bottom));
       background: linear-gradient(#0d080500, #0d0805f0 30%) }
     .menu { gap: 10px }
+    .personajes { display: grid; width: min(100%, 380px); grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px }
+    .pj { width: 100%; padding: 3px 1px 7px }
+    .pj canvas { height: min(9dvh, 68px); width: auto }
+    .pj .descripcion { display: none }
+    .pj .rasgo { display: block; font-size: .75rem; line-height: 1.3 }
+    .modo { padding-inline: 12px }
+    .controles .movil { font-size: .86rem }
+  }
+  @media (max-width: 720px) and (max-height: 660px) {
+    #visor { max-height: 18dvh }
+    #t1 { font-size: 1.65rem }
+    .menu { gap: 6px }
+    .pj canvas { height: 7dvh }
+    .acciones { padding-top: 4px }
+  }
+  @media (max-width: 720px) and (orientation: landscape) {
+    .portada { grid-template-columns: 1fr minmax(280px, 60%); align-items: start }
+    #visor { width: 100%; max-height: 66dvh }
+  }
+  @media (orientation: portrait) and (min-aspect-ratio: 1/2) {
+    #cebo { right: auto; left: max(16px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)) }
+    #soltar { right: max(16px, env(safe-area-inset-right)); bottom: calc(max(12px, env(safe-area-inset-bottom)) + 88px) }
+    #impulso { bottom: max(12px, env(safe-area-inset-bottom)); width: 76px; height: 76px; right: max(10px, env(safe-area-inset-right)) }
   }
 </style>
 </head>
@@ -120,7 +146,7 @@
 </div>
 <button id="soltar" type="button" aria-label="Soltar la pila de golpe">SOLTAR</button>
 <button id="impulso" type="button" aria-label="Impulso">IMPULSO</button>
-<button id="cebo" type="button" aria-label="Soltar 2 engranajes como cebo para las ratas">CEBO</button>
+<button id="cebo" type="button" aria-label="Usar hasta dos engranajes como cebo para las ratas">CEBO<span id="costeCebo"></span></button>
 
 <section id="titulo" class="pantalla" aria-labelledby="t1">
   <div class="portada">
@@ -136,7 +162,7 @@
         <span><kbd>Mayús</kbd> impulso</span>
         <span><kbd>C</kbd> cebo</span>
         <span><kbd>Espacio</kbd> soltar</span>
-        <span class="movil">Móvil: arrastra el dedo · doble toque: impulso</span>
+        <span class="movil">Lleva el cobre al taller<br>Arrastra · Doble toque para impulsar</span>
       </div>
       <div class="modos" role="group" aria-label="Elige modo">
         <button class="modo" type="button" data-modo="rapido">Rápida<small>60 s</small></button>
@@ -156,6 +182,8 @@
 <section id="pausa" class="pantalla" hidden aria-labelledby="t2">
   <div class="tarjeta">
     <h1 id="t2">Pausa</h1>
+    <p>Entrega en el taller o arriesga una pieza más. La barra ámbar marca cuánto dura el bono de rapidez.</p>
+    <p>Cruza un peligro con el impulso para recargar antes. Si una rata te roba, alcánzala para recuperar las piezas.</p>
     <div class="fila"><button id="btnSeguir" type="button">SEGUIR</button><button id="btnSalir" class="sec" type="button">SALIR</button></div>
   </div>
 </section>

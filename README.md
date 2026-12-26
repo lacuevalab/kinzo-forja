@@ -2,13 +2,23 @@
 
 Juego arcade corto (60 segundos en la partida rápida, 3 minutos en la jornada completa) en la plaza de Ferrum. Kinzo apila engranajes de cobre en su sombrero y los lleva al Taller de Pikra antes de que acabe la jornada, esquivando vapor, chispas y ratas de hollín.
 
-Es HTML, CSS y JavaScript sin librerías ni CDN, y no hace peticiones fuera de sus propios archivos. Coste: 0 €.
+El juego usa HTML, CSS y JavaScript sin librerías ni CDN. Al servirlo por HTTP o HTTPS, el contador existente registra eventos agregados en el mismo origen. Se omite en modo de prueba, sin conexión detectada y en archivos locales.
+
+## Propuesta experimental de jugabilidad
+
+La rama local `codex/kinzo-mecanicas` parte de `fb069fd`. Las reglas nuevas están pendientes de la prueba de Tomy. Se conservan las partidas de 60 y 180 segundos, la fórmula de entrega, las mejoras, los personajes y las claves de progreso.
+
+- **Entrega o una más.** La franja muestra la capacidad del personaje, el valor de ir al taller ahora y el total con una pieza nueva al mismo ritmo. La barra ámbar indica el tiempo restante del bono. Las cifras varían en el trayecto. Una pieza caída conserva la hora de inicio de la pila y recuperarla puede bajar el bono.
+- **Esquiva.** Cruzar un peligro durante los 0,2 s de movimiento devuelve 1,2 s de recarga una vez por impulso. Los 0,1 s finales de protección permiten escapar sin recibir la rebaja. Se ajusta con `impulso.rebajaEsquiva` en `config.js`. El valor 0 desactiva la recompensa.
+- **Persecución.** La exclamación marca a una rata que persigue, la marca de verificación indica que va a por el cebo y el número señala el botín recuperable. Para recuperarlo hay que volver a tocarla o seguirla de cerca. Perder las primeras piezas ya no bloquea la aparición de las siguientes.
+- **Peligros y prórroga.** El círculo de aviso sigue el radio real de impacto del vapor al cambiar la pila. Durante los cuatro segundos de prórroga se bloquean CEBO y SOLTAR para evitar el final accidental.
+- **Giro.** La plaza mantiene su orientación hasta la siguiente partida para preservar las posiciones. Si giras de vertical a horizontal a mitad del turno, la plaza se ve más pequeña.
 
 ## Jugar
 
 - Abre `index.html` desde un servidor local, por ejemplo: `python3 -m http.server` en esta carpeta y luego `http://localhost:8000`.
 - **Teclado:** flechas o WASD para moverte, Mayúsculas (o J) para el impulso, C para soltar un cebo de 2 engranajes, Espacio para soltar la pila de golpe, P o Esc para pausar.
-- **Móvil:** arrastra un dedo en cualquier sitio (joystick flotante). Impulso: botón IMPULSO o doble toque. Botones CEBO y SOLTAR; un segundo dedo también suelta la pila.
+- **Móvil.** Arrastra en la plaza para moverte. El botón IMPULSO y el doble toque conservan el último rumbo al soltar el dedo. CEBO muestra cuántas piezas gastas y SOLTAR tira la pila. Un segundo dedo sobre la plaza se ignora.
 
 ## Instalar como app (PWA)
 
@@ -88,7 +98,13 @@ Añadir `?seed=123` a la URL fija el azar, útil para repetir una partida.
 - PWA: manifiesto e iconos válidos, service worker activo, y que el juego se abra y se juegue sin conexión;
 - en todos: que no haya errores de consola ni peticiones externas.
 
-Las capturas están en `capturas/`.
+La batería incluye los casos de `pruebas/mecanicas.mjs` para la persecución, el bono de rapidez, los gestos con dos dedos, la previsión de entrega, la prórroga, el giro y la selección en 320 × 568. Con Playwright disponible se puede indicar el ejecutable de Chromium del sistema y guardar las nuevas capturas fuera del repositorio.
+
+```sh
+CHROMIUM=/usr/bin/chromium node pruebas/prueba.mjs ../capturas-kinzo
+```
+
+El servidor de pruebas escucha solo en la dirección local. Las capturas históricas están en `capturas/`.
 
 ## Antes de publicar
 
